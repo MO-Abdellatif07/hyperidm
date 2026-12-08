@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "HyperIDM Integration",
+  "version": "1.0.0",
+  "description": "Intercepts browser downloads, forwards authenticated cookies to HyperIDM, detects page media streams, and adds Site Grabber context menus.",
+  "permissions": [
+    "downloads",
+    "contextMenus",
+    "cookies",
+    "tabs",
+    "storage",
+    "webRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "HyperIDM Extension",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

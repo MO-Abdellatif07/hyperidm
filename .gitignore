@@ -1,0 +1,7 @@
+/dist/
+*.exe
+*.part
+state.json
+state.json.tmp
+.DS_Store
+Thumbs.db

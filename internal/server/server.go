@@ -1,0 +1,725 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+
+	"hyperidm/internal/engine"
+)
+
+// PlatformHooks connects HTTP actions to OS-specific window/explorer/startup integration.
+type PlatformHooks struct {
+	OpenFolder        func(targetPath string) error
+	OpenFile          func(targetPath string) error
+	ActivateWindow    func(url string)
+	OnSettingsChanged func(s engine.Settings)
+	RequestShutdown   func()
+}
+
+// Server exposes the HyperIDM REST + SSE API and embedded desktop SPA.
+type Server struct {
+	mgr    *engine.Manager
+	uiFS   fs.FS
+	hooks  PlatformHooks
+	mux    *http.ServeMux
+	srv    *http.Server
+	addr   string
+}
+
+// NewServer constructs a configured HTTP handler for HyperIDM.
+func NewServer(mgr *engine.Manager, uiFS fs.FS, hooks PlatformHooks, listenAddr string) *Server {
+	s := &Server{
+		mgr:   mgr,
+		uiFS:  uiFS,
+		hooks: hooks,
+		mux:   http.NewServeMux(),
+		addr:  listenAddr,
+	}
+	s.registerRoutes()
+	s.srv = &http.Server{
+		Addr:              listenAddr,
+		Handler:           s.corsMiddleware(s.mux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	return s
+}
+
+// Handler returns the root HTTP handler (useful for httptest).
+func (s *Server) Handler() http.Handler {
+	return s.corsMiddleware(s.mux)
+}
+
+// ListenAndServe starts serving until Shutdown or error.
+func (s *Server) ListenAndServe() error {
+	return s.srv.ListenAndServe()
+}
+
+// Shutdown gracefully closes the HTTP server.
+func (s *Server) Shutdown(ctx context.Context) error {
+	return s.srv.Shutdown(ctx)
+}
+
+func (s *Server) corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin == "" ||
+			strings.HasPrefix(origin, "http://127.0.0.1") ||
+			strings.HasPrefix(origin, "http://localhost") ||
+			strings.HasPrefix(origin, "chrome-extension://") ||
+			strings.HasPrefix(origin, "moz-extension://") ||
+			strings.HasPrefix(origin, "extension://") {
+			if origin != "" {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+			} else {
+				w.Header().Set("Access-Control-Allow-Origin", "*")
+			}
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+		}
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/events", s.handleEvents)
+	s.mux.HandleFunc("GET /api/state", s.handleState)
+	s.mux.HandleFunc("POST /api/probe", s.handleProbe)
+
+	s.mux.HandleFunc("POST /api/downloads", s.handleAddDownload)
+	s.mux.HandleFunc("POST /api/downloads/batch", s.handleBatchDownloads)
+	s.mux.HandleFunc("POST /api/downloads/bulk", s.handleBulkAction)
+	s.mux.HandleFunc("GET /api/downloads/{id}", s.handleGetDownload)
+	s.mux.HandleFunc("POST /api/downloads/{id}/pause", s.handlePauseDownload)
+	s.mux.HandleFunc("POST /api/downloads/{id}/resume", s.handleResumeDownload)
+	s.mux.HandleFunc("POST /api/downloads/{id}/cancel", s.handleCancelDownload)
+	s.mux.HandleFunc("POST /api/downloads/{id}/retry", s.handleRetryDownload)
+	s.mux.HandleFunc("POST /api/downloads/{id}/refresh-url", s.handleRefreshURL)
+	s.mux.HandleFunc("POST /api/downloads/{id}/checksum", s.handleChecksum)
+	s.mux.HandleFunc("POST /api/downloads/{id}/open-file", s.handleOpenFile)
+	s.mux.HandleFunc("POST /api/downloads/{id}/open-folder", s.handleOpenFolder)
+	s.mux.HandleFunc("DELETE /api/downloads/{id}", s.handleDeleteDownload)
+
+	s.mux.HandleFunc("POST /api/grabber", s.handleGrabber)
+
+	s.mux.HandleFunc("GET /api/queues", s.handleGetQueues)
+	s.mux.HandleFunc("POST /api/queues", s.handleUpsertQueue)
+	s.mux.HandleFunc("PUT /api/queues/{id}", s.handleUpsertQueue)
+	s.mux.HandleFunc("DELETE /api/queues/{id}", s.handleDeleteQueue)
+	s.mux.HandleFunc("POST /api/queues/{id}/start", s.handleStartQueue)
+	s.mux.HandleFunc("POST /api/queues/{id}/stop", s.handleStopQueue)
+
+	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	s.mux.HandleFunc("PUT /api/settings", s.handleUpdateSettings)
+	s.mux.HandleFunc("PUT /api/speed-limit", s.handleSpeedLimit)
+
+	s.mux.HandleFunc("POST /api/ext/intercept", s.handleExtensionIntercept)
+	s.mux.HandleFunc("POST /api/window/activate", s.handleActivateWindow)
+	s.mux.HandleFunc("POST /api/app/shutdown", s.handleShutdown)
+
+	if s.uiFS != nil {
+		fileServer := http.FileServer(http.FS(s.uiFS))
+		s.mux.Handle("/", fileServer)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]interface{}{
+		"ok":    false,
+		"error": msg,
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	snap := s.mgr.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":          true,
+		"app":         "HyperIDM",
+		"version":     "1.0.0",
+		"activeCount": snap.ActiveCount,
+		"queuedCount": snap.QueuedCount,
+		"globalSpeed": snap.GlobalSpeed,
+	})
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.mgr.Snapshot())
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch, unsub := s.mgr.Subscribe()
+	defer unsub()
+
+	// Send initial snapshot immediately
+	if data, err := json.Marshal(s.mgr.Snapshot()); err == nil {
+		_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", data)
+		flusher.Flush()
+	}
+
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepalive.C:
+			_, _ = fmt.Fprintf(w, ": ping\n\n")
+			flusher.Flush()
+		case ev, open := <-ch:
+			if !open {
+				return
+			}
+			data, err := json.Marshal(ev.Data)
+			if err != nil {
+				continue
+			}
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, data)
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
+	var req engine.ProbeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	res, err := s.mgr.Probe(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAddDownload(w http.ResponseWriter, r *http.Request) {
+	var req engine.AddDownloadRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	task, err := s.mgr.AddDownload(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, task)
+}
+
+type batchRequest struct {
+	Pattern        string            `json:"pattern"`
+	From           int               `json:"from"`
+	To             int               `json:"to"`
+	PadWidth       int               `json:"padWidth"`
+	URLs           []string          `json:"urls"`
+	PreviewOnly    bool              `json:"previewOnly"`
+	QueueID        string            `json:"queueId"`
+	Category       string            `json:"category"`
+	SaveDir        string            `json:"saveDir"`
+	MaxConnections int               `json:"maxConnections"`
+	StartNow       *bool             `json:"startNow"`
+	Headers        map[string]string `json:"headers"`
+	Cookies        string            `json:"cookies"`
+	Referer        string            `json:"referer"`
+	UserAgent      string            `json:"userAgent"`
+}
+
+func (s *Server) handleBatchDownloads(w http.ResponseWriter, r *http.Request) {
+	var req batchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+
+	var urls []string
+	seen := make(map[string]bool)
+	addUnique := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] {
+			return
+		}
+		seen[u] = true
+		urls = append(urls, u)
+	}
+
+	if strings.TrimSpace(req.Pattern) != "" {
+		expanded, err := engine.ExpandBatchPattern(req.Pattern, req.From, req.To, req.PadWidth)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		for _, u := range expanded {
+			addUnique(u)
+		}
+	}
+	for _, u := range req.URLs {
+		addUnique(u)
+	}
+
+	if len(urls) == 0 {
+		writeError(w, http.StatusBadRequest, "no valid URLs provided")
+		return
+	}
+
+	if req.PreviewOnly {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"urls":  urls,
+			"count": len(urls),
+		})
+		return
+	}
+
+	var added []*engine.DownloadTask
+	var failed []map[string]string
+	for _, u := range urls {
+		task, err := s.mgr.AddDownload(r.Context(), engine.AddDownloadRequest{
+			URL:            u,
+			QueueID:        req.QueueID,
+			Category:       req.Category,
+			SaveDir:        req.SaveDir,
+			MaxConnections: req.MaxConnections,
+			StartNow:       req.StartNow,
+			Headers:        req.Headers,
+			Cookies:        req.Cookies,
+			Referer:        req.Referer,
+			UserAgent:      req.UserAgent,
+		})
+		if err != nil {
+			failed = append(failed, map[string]string{"url": u, "error": err.Error()})
+			continue
+		}
+		added = append(added, task)
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]interface{}{
+		"added":  added,
+		"failed": failed,
+		"count":  len(added),
+	})
+}
+
+func (s *Server) handleGrabber(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL        string `json:"url"`
+		ProbeSizes bool   `json:"probeSizes"`
+		Cookies    string `json:"cookies"`
+		Referer    string `json:"referer"`
+		UserAgent  string `json:"userAgent"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	res, err := s.mgr.GrabSite(r.Context(), req.URL, engine.GrabOptions{
+		ProbeSizes: req.ProbeSizes,
+		Cookies:    req.Cookies,
+		Referer:    req.Referer,
+		UserAgent:  req.UserAgent,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	task, ok := s.mgr.GetTask(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "download not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handlePauseDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.PauseTask(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	task, _ := s.mgr.GetTask(id)
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleResumeDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.ResumeTask(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	task, _ := s.mgr.GetTask(id)
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleCancelDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.CancelTask(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	task, _ := s.mgr.GetTask(id)
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleRetryDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.RetryTask(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	task, _ := s.mgr.GetTask(id)
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		URL        string            `json:"url"`
+		Cookies    string            `json:"cookies"`
+		Referer    string            `json:"referer"`
+		Headers    map[string]string `json:"headers"`
+		AutoResume *bool             `json:"autoResume"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	autoResume := true
+	if req.AutoResume != nil {
+		autoResume = *req.AutoResume
+	}
+	task, err := s.mgr.RefreshTaskURL(id, req.URL, req.Cookies, req.Referer, req.Headers, autoResume)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleChecksum(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		ExpectedChecksum string `json:"expectedChecksum"`
+		Algo             string `json:"algo"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	task, err := s.mgr.VerifyTaskChecksum(id, req.ExpectedChecksum, req.Algo)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) handleOpenFile(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	task, ok := s.mgr.GetTask(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "download not found")
+		return
+	}
+	if s.hooks.OpenFile == nil {
+		writeError(w, http.StatusNotImplemented, "open file unavailable")
+		return
+	}
+	if err := s.hooks.OpenFile(task.TargetPath); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	task, ok := s.mgr.GetTask(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "download not found")
+		return
+	}
+	if s.hooks.OpenFolder == nil {
+		writeError(w, http.StatusNotImplemented, "open folder unavailable")
+		return
+	}
+	target := task.TargetPath
+	if task.Status != engine.StatusCompleted {
+		target = task.SaveDir
+	}
+	if err := s.hooks.OpenFolder(target); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	deleteFile := r.URL.Query().Get("deleteFile") == "true"
+	if err := s.mgr.DeleteTask(id, deleteFile); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleBulkAction(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action      string   `json:"action"`
+		IDs         []string `json:"ids"`
+		DeleteFiles bool     `json:"deleteFiles"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	if err := s.mgr.BulkAction(req.Action, req.IDs, req.DeleteFiles); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetQueues(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.mgr.Snapshot().Queues)
+}
+
+func (s *Server) handleUpsertQueue(w http.ResponseWriter, r *http.Request) {
+	var q engine.QueueConfig
+	if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	if pathID := r.PathValue("id"); pathID != "" {
+		q.ID = pathID
+	}
+	saved, err := s.mgr.UpsertQueue(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleDeleteQueue(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.DeleteQueue(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleStartQueue(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.StartQueue(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleStopQueue(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.mgr.StopQueue(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.mgr.Snapshot().Settings)
+}
+
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var incoming engine.Settings
+	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	saved := s.mgr.UpdateSettings(incoming)
+	if s.hooks.OnSettingsChanged != nil {
+		s.hooks.OnSettingsChanged(saved)
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleSpeedLimit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled     bool   `json:"enabled"`
+		BytesPerSec int64  `json:"bytesPerSec"`
+		TaskID      string `json:"taskId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	if err := s.mgr.SetSpeedLimit(req.Enabled, req.BytesPerSec, req.TaskID); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.mgr.Snapshot().Settings)
+}
+
+func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL        string            `json:"url"`
+		FileName   string            `json:"fileName"`
+		FileSize   int64             `json:"fileSize"`
+		Cookies    string            `json:"cookies"`
+		Referer    string            `json:"referer"`
+		UserAgent  string            `json:"userAgent"`
+		Headers    map[string]string `json:"headers"`
+		ForceStart bool              `json:"forceStart"`
+		Mode       string            `json:"mode"` // "download" | "grabber"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	if strings.TrimSpace(req.URL) == "" {
+		writeError(w, http.StatusBadRequest, "url is required")
+		return
+	}
+
+	settings := s.mgr.Snapshot().Settings
+	if req.Mode == "grabber" {
+		if s.hooks.ActivateWindow != nil {
+			s.hooks.ActivateWindow("")
+		}
+		s.mgr.BroadcastEvent(engine.Event{
+			Type: "open_grabber_modal",
+			Data: map[string]string{
+				"url":     req.URL,
+				"cookies": req.Cookies,
+				"referer": req.Referer,
+			},
+		})
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"accepted": true,
+			"action":   "grabber",
+		})
+		return
+	}
+
+	if !req.ForceStart {
+		if !settings.AutoCaptureExt {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"accepted": false,
+				"reason":   "auto-capture disabled",
+			})
+			return
+		}
+		if settings.MinInterceptSizeKB > 0 && req.FileSize > 0 && req.FileSize < settings.MinInterceptSizeKB*1024 {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"accepted": false,
+				"reason":   "below minimum size threshold",
+			})
+			return
+		}
+		if settings.AutoShowDialogOnIntercept {
+			if s.hooks.ActivateWindow != nil {
+				s.hooks.ActivateWindow("")
+			}
+			s.mgr.BroadcastEvent(engine.Event{
+				Type: "open_add_modal",
+				Data: map[string]interface{}{
+					"url":       req.URL,
+					"fileName":  req.FileName,
+					"cookies":   req.Cookies,
+					"referer":   req.Referer,
+					"userAgent": req.UserAgent,
+					"headers":   req.Headers,
+				},
+			})
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"accepted": true,
+				"action":   "dialog",
+			})
+			return
+		}
+	}
+
+	task, err := s.mgr.AddDownload(r.Context(), engine.AddDownloadRequest{
+		URL:       req.URL,
+		FileName:  req.FileName,
+		Cookies:   req.Cookies,
+		Referer:   req.Referer,
+		UserAgent: req.UserAgent,
+		Headers:   req.Headers,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"accepted": false,
+			"error":    err.Error(),
+		})
+		return
+	}
+
+	if s.hooks.ActivateWindow != nil && req.ForceStart {
+		s.hooks.ActivateWindow("")
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"accepted": true,
+		"action":   "started",
+		"task":     task,
+	})
+}
+
+func (s *Server) handleActivateWindow(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if s.hooks.ActivateWindow != nil {
+		s.hooks.ActivateWindow(req.URL)
+	}
+	if strings.TrimSpace(req.URL) != "" {
+		s.mgr.BroadcastEvent(engine.Event{
+			Type: "open_add_modal",
+			Data: map[string]string{
+				"url": req.URL,
+			},
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	if s.hooks.RequestShutdown != nil {
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			s.hooks.RequestShutdown()
+		}()
+	}
+}

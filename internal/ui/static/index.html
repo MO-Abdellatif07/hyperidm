@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="HyperIDM — High-speed multi-connection Windows Download Manager with dynamic file segmentation, queues, scheduler, and browser integration." />
+  <title>HyperIDM — Internet Download Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Top Command Ribbon -->
+    <header id="ribbon" role="banner">
+      <div class="ribbon-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12"/>
+            <path d="m7 10 5 5 5-5"/>
+            <path d="M4 19h16"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">HyperIDM</h1>
+          <span class="brand-sub">Accelerator</span>
+        </div>
+      </div>
+
+      <div class="ribbon-actions" role="toolbar" aria-label="Download controls">
+        <button id="btn-add-url" class="btn btn-primary" title="Add New Download (Ctrl+N)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Add URL</span>
+        </button>
+
+        <div class="ribbon-sep"></div>
+
+        <button id="btn-resume-sel" class="btn btn-tool" title="Resume Selected" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <span>Resume</span>
+        </button>
+        <button id="btn-pause-sel" class="btn btn-tool" title="Pause Selected" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          <span>Pause</span>
+        </button>
+        <button id="btn-stop-sel" class="btn btn-tool" title="Stop / Pause All">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+          <span>Stop</span>
+        </button>
+        <button id="btn-delete-sel" class="btn btn-tool btn-danger-hover" title="Delete Selected" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg>
+          <span>Delete</span>
+        </button>
+
+        <div class="ribbon-sep"></div>
+
+        <button id="btn-batch-grabber" class="btn btn-tool" title="Batch Downloader &amp; Site Grabber">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2.5"/></svg>
+          <span>Batch / Grab</span>
+        </button>
+        <button id="btn-queue-toggle" class="btn btn-tool" title="Start or Stop Active Queue">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h14M5 12h9M5 18h9"/><path d="m17 14 4 3-4 3z" fill="currentColor" stroke="none"/></svg>
+          <span id="btn-queue-toggle-label">Start Queue</span>
+        </button>
+        <button id="btn-scheduler" class="btn btn-tool" title="Queues &amp; Scheduler">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Scheduler</span>
+        </button>
+        <button id="btn-options" class="btn btn-tool" title="Options &amp; Settings">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.4 1.09H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Options</span>
+        </button>
+      </div>
+
+      <div class="ribbon-right">
+        <div class="speed-limiter-box" title="Global Speed Limiter">
+          <label class="switch-inline" for="chk-speed-limit">
+            <input type="checkbox" id="chk-speed-limit" />
+            <span class="switch-track"></span>
+            <span class="switch-label">Limit</span>
+          </label>
+          <input type="number" id="input-speed-limit-kbps" min="16" step="64" value="512" aria-label="Speed limit in KB/s" />
+          <span class="unit-label">KB/s</span>
+          <button id="btn-apply-speed-limit" class="btn btn-mini">Set</button>
+        </div>
+
+        <div id="global-speed-badge" class="mono" title="Total Transfer Rate">0 B/s</div>
+
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="input-search" placeholder="Filter files..." aria-label="Filter downloads" />
+        </div>
+
+        <button id="btn-theme-toggle" class="btn btn-icon" title="Switch Dark / Light Theme" aria-label="Toggle theme">
+          <svg id="theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          <svg id="theme-icon-moon" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div id="workspace">
+      <!-- Left Sidebar -->
+      <aside id="sidebar" aria-label="Categories and Queues">
+        <div class="sidebar-scroll">
+          <div class="nav-group">
+            <div class="nav-group-title">Categories</div>
+            <ul id="nav-categories" class="nav-list"></ul>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-title">Transfer Status</div>
+            <ul id="nav-statuses" class="nav-list"></ul>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-title">
+              <span>Queues</span>
+              <button id="btn-sidebar-new-queue" class="btn-tiny-link" title="Manage Queues">Edit</button>
+            </div>
+            <ul id="nav-queues" class="nav-list"></ul>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="ext-status-card">
+            <div class="ext-status-row">
+              <span class="status-dot dot-online" id="server-status-dot"></span>
+              <span class="ext-status-title" id="server-status-text">Engine Listening :16888</span>
+            </div>
+            <button id="btn-ext-guide" class="btn btn-subtle btn-full">Chrome / Edge Extension</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Table + Bottom Live Inspector -->
+      <main id="main-pane">
+        <div id="table-toolbar">
+          <div class="toolbar-left">
+            <span id="view-heading">All Downloads</span>
+            <span id="view-count-badge" class="count-pill mono">0</span>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-resume-all" class="btn btn-mini">Resume All</button>
+            <button id="btn-clear-completed" class="btn btn-mini">Clear Finished</button>
+          </div>
+        </div>
+
+        <div id="table-wrap">
+          <table id="downloads-table">
+            <thead>
+              <tr>
+                <th class="col-check"><input type="checkbox" id="chk-select-all" aria-label="Select all" /></th>
+                <th class="sortable" data-sort="name">File Name</th>
+                <th class="sortable col-size" data-sort="size">Size</th>
+                <th class="sortable col-progress" data-sort="progress">Status / Progress</th>
+                <th class="sortable col-speed" data-sort="speed">Speed</th>
+                <th class="sortable col-eta" data-sort="eta">Time Left</th>
+                <th class="col-resume">Resume</th>
+                <th class="col-threads">Threads</th>
+                <th class="col-queue">Queue</th>
+              </tr>
+            </thead>
+            <tbody id="downloads-tbody"></tbody>
+          </table>
+
+          <div id="empty-state" class="empty-state hidden">
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4 19h16"/></svg>
+            </div>
+            <p class="empty-title">No downloads in this view</p>
+            <p class="empty-desc">Add a URL, import a wildcard batch, crawl a webpage with Site Grabber, or capture downloads from Edge &amp; Chrome.</p>
+            <button id="btn-empty-add" class="btn btn-primary">+ Add New Download</button>
+          </div>
+        </div>
+
+        <!-- Bottom Live Inspector -->
+        <section id="inspector" aria-label="Live transfer inspector">
+          <div id="inspector-header">
+            <div class="inspector-title-group">
+              <span class="inspector-label">Live Transfer Inspector</span>
+              <span id="inspector-selected-name" class="inspector-filename">Global Activity</span>
+            </div>
+            <div class="inspector-actions">
+              <button id="btn-open-details" class="btn btn-mini" disabled>Progress Dialog</button>
+              <button id="btn-toggle-inspector" class="btn btn-mini" title="Collapse/Expand Inspector">Hide</button>
+            </div>
+          </div>
+
+          <div id="inspector-body">
+            <div class="inspector-chart-pane">
+              <div class="pane-subhead">
+                <span>60s Transfer Rate</span>
+                <span id="inspector-peak-speed" class="mono">Peak: 0 B/s</span>
+              </div>
+              <canvas id="speed-chart" width="420" height="108"></canvas>
+            </div>
+
+            <div class="inspector-segments-pane">
+              <div class="pane-subhead">
+                <span>Dynamic Byte Segmentation Map</span>
+                <span id="inspector-seg-summary" class="mono">Select a download to inspect threads</span>
+              </div>
+              <div id="inspector-bytemap" class="bytemap-bar"></div>
+              <div id="inspector-threads" class="threads-mini-grid"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Right-Click Context Menu -->
+  <div id="context-menu" class="context-menu hidden" role="menu">
+    <button id="ctx-open-file" class="ctx-item" role="menuitem">Open File</button>
+    <button id="ctx-open-folder" class="ctx-item" role="menuitem">Open Folder</button>
+    <div class="ctx-sep"></div>
+    <button id="ctx-resume" class="ctx-item" role="menuitem">Resume Download</button>
+    <button id="ctx-pause" class="ctx-item" role="menuitem">Pause Download</button>
+    <button id="ctx-cancel" class="ctx-item" role="menuitem">Stop / Cancel</button>
+    <button id="ctx-refresh-url" class="ctx-item" role="menuitem">Refresh Download Address...</button>
+    <button id="ctx-verify-checksum" class="ctx-item" role="menuitem">Verify SHA-256 / MD5</button>
+    <button id="ctx-details" class="ctx-item" role="menuitem">Properties &amp; Threads</button>
+    <div class="ctx-sep"></div>
+    <button id="ctx-delete-entry" class="ctx-item ctx-danger" role="menuitem">Remove from List</button>
+    <button id="ctx-delete-file" class="ctx-item ctx-danger" role="menuitem">Delete List + Disk File</button>
+  </div>
+
+  <!-- Modal 1: Add New Download -->
+  <div id="modal-add" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-add-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="modal-add-title">Add New Download</h2>
+        <button id="btn-add-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label for="add-url-input">Download URL</label>
+          <div class="input-with-btn">
+            <input type="url" id="add-url-input" placeholder="https://example.com/archive.zip" autocomplete="off" />
+            <button id="btn-add-probe" class="btn btn-subtle" type="button">Probe</button>
+          </div>
+        </div>
+
+        <div id="add-probe-status" class="probe-banner hidden"></div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="add-filename-input">Save As</label>
+            <input type="text" id="add-filename-input" placeholder="Auto-detected filename" />
+          </div>
+          <div class="form-row">
+            <label for="add-category-select">Category</label>
+            <select id="add-category-select"></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="add-savedir-input">Save Folder</label>
+          <input type="text" id="add-savedir-input" placeholder="Auto category folder" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="add-threads-range">Connections: <strong id="add-threads-value" class="mono">8</strong></label>
+            <input type="range" id="add-threads-range" min="1" max="32" value="8" />
+          </div>
+          <div class="form-row">
+            <label for="add-queue-select">Target Queue</label>
+            <select id="add-queue-select"></select>
+          </div>
+        </div>
+
+        <details id="add-advanced-details" class="advanced-box">
+          <summary>Advanced: Auth, Cookies, Headers, Speed Cap &amp; Checksum</summary>
+          <div class="advanced-inner">
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="add-username">HTTP Username</label>
+                <input type="text" id="add-username" autocomplete="off" />
+              </div>
+              <div class="form-row">
+                <label for="add-password">HTTP Password</label>
+                <input type="password" id="add-password" autocomplete="off" />
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="add-referer">Referer</label>
+              <input type="text" id="add-referer" placeholder="https://source-site.example/" />
+            </div>
+            <div class="form-row">
+              <label for="add-cookies">Cookies</label>
+              <input type="text" id="add-cookies" placeholder="session=abc; token=xyz" />
+            </div>
+            <div class="form-row">
+              <label for="add-useragent">Custom User-Agent</label>
+              <input type="text" id="add-useragent" placeholder="Leave blank for default" />
+            </div>
+            <div class="form-grid-3">
+              <div class="form-row">
+                <label for="add-speedlimit-kbps">Task Speed Limit (KB/s)</label>
+                <input type="number" id="add-speedlimit-kbps" min="0" value="0" />
+              </div>
+              <div class="form-row">
+                <label for="add-checksum-algo">Checksum Type</label>
+                <select id="add-checksum-algo">
+                  <option value="sha256">SHA-256</option>
+                  <option value="md5">MD5</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="add-checksum">Expected Checksum</label>
+                <input type="text" id="add-checksum" placeholder="Optional hex digest" class="mono" />
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-add-cancel" class="btn btn-subtle">Cancel</button>
+        <div class="footer-right">
+          <button id="btn-add-queue" class="btn btn-subtle">Download Later (Queue)</button>
+          <button id="btn-add-start" class="btn btn-primary">Start Download</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Full IDM Per-Download Progress & Details Dialog -->
+  <div id="modal-details" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="details-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="details-title">Download Progress</h2>
+          <div id="details-url-sub" class="modal-subtitle mono"></div>
+        </div>
+        <button id="btn-details-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="tab-bar">
+        <button id="tab-btn-details-transfer" class="tab-btn active" data-tab="transfer">Transfer &amp; Segments</button>
+        <button id="tab-btn-details-log" class="tab-btn" data-tab="log">Connection Log</button>
+        <button id="tab-btn-details-checksum" class="tab-btn" data-tab="checksum">Checksum &amp; File Info</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="tab-details-transfer" class="tab-pane active">
+          <div class="details-stats-grid">
+            <div class="stat-cell"><span>Status</span><strong id="details-status">-</strong></div>
+            <div class="stat-cell"><span>File Size</span><strong id="details-size" class="mono">-</strong></div>
+            <div class="stat-cell"><span>Downloaded</span><strong id="details-downloaded" class="mono">-</strong></div>
+            <div class="stat-cell"><span>Transfer Rate</span><strong id="details-speed" class="mono">-</strong></div>
+            <div class="stat-cell"><span>Time Left</span><strong id="details-eta" class="mono">-</strong></div>
+            <div class="stat-cell"><span>Resume Capability</span><strong id="details-resume">-</strong></div>
+          </div>
+
+          <div class="details-progress-row">
+            <div class="progress-track lg">
+              <div id="details-progress-fill" class="progress-fill" style="width:0%"></div>
+            </div>
+            <span id="details-percent" class="mono">0%</span>
+          </div>
+
+          <div class="pane-subhead">
+            <span>File Segmentation Map (Dark = Completed, Blue = Active, Empty = Pending)</span>
+            <span id="details-seg-count" class="mono">0 segments</span>
+          </div>
+          <div id="details-bytemap" class="bytemap-bar lg"></div>
+
+          <div class="details-threads-wrap">
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Thread</th>
+                  <th>Byte Range</th>
+                  <th>Progress</th>
+                  <th>Speed</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody id="details-threads-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-details-log" class="tab-pane">
+          <div id="details-logs-list" class="log-console mono"></div>
+        </div>
+
+        <div id="tab-details-checksum" class="tab-pane">
+          <div class="form-row">
+            <label>Target Disk Path</label>
+            <input type="text" id="details-target-path" readonly class="mono" />
+          </div>
+          <div class="form-row">
+            <label>Computed SHA-256</label>
+            <input type="text" id="details-sha256" readonly class="mono" placeholder="Not computed yet" />
+          </div>
+          <div class="form-row">
+            <label>Computed MD5</label>
+            <input type="text" id="details-md5" readonly class="mono" placeholder="Not computed yet" />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="details-expected-sum">Expected Checksum (SHA-256 or MD5)</label>
+              <input type="text" id="details-expected-sum" class="mono" placeholder="Paste expected hex hash to verify" />
+            </div>
+            <div class="form-row verify-action-col">
+              <button id="btn-run-checksum" class="btn btn-primary">Calculate &amp; Verify</button>
+              <span id="details-checksum-badge" class="badge hidden"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="footer-left">
+          <button id="btn-details-refresh-url" class="btn btn-subtle">Refresh Address</button>
+          <button id="btn-details-open-folder" class="btn btn-subtle">Open Folder</button>
+        </div>
+        <div class="footer-right">
+          <button id="btn-details-pause-resume" class="btn btn-primary">Pause</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Refresh Download Address -->
+  <div id="modal-refresh-url" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="refresh-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="refresh-title">Refresh Download Address</h2>
+        <button id="btn-refresh-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="refresh-info-banner" class="probe-banner"></div>
+        <div class="form-row">
+          <label for="refresh-new-url">New Download URL</label>
+          <input type="url" id="refresh-new-url" placeholder="Paste fresh signed URL here" />
+        </div>
+        <div class="form-row">
+          <label for="refresh-referer">Updated Referer (optional)</label>
+          <input type="text" id="refresh-referer" />
+        </div>
+        <div class="form-row">
+          <label for="refresh-cookies">Updated Cookies (optional)</label>
+          <input type="text" id="refresh-cookies" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-refresh-cancel" class="btn btn-subtle">Cancel</button>
+        <button id="btn-refresh-submit" class="btn btn-primary">Update &amp; Resume</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Batch Downloader & Site Grabber -->
+  <div id="modal-batch-grabber" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="batch-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="batch-modal-title">Batch Downloader &amp; Site Grabber</h2>
+        <button id="btn-batch-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="tab-bar">
+        <button id="tab-btn-batch" class="tab-btn active" data-tab="batch">Batch Wildcard &amp; List</button>
+        <button id="tab-btn-grabber" class="tab-btn" data-tab="grabber">Site Grabber (Web Crawler)</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="tab-pane-batch" class="tab-pane active">
+          <div class="form-row">
+            <label for="batch-pattern-input">Wildcard Pattern (e.g. <code>https://cdn.example.com/part_[01-12].zip</code> or <code>...file_*.bin</code>)</label>
+            <div class="input-with-btn">
+              <input type="text" id="batch-pattern-input" placeholder="https://example.com/archive_[01-10].zip" />
+              <button id="btn-batch-preview" class="btn btn-subtle">Preview URLs</button>
+            </div>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-row">
+              <label for="batch-from">Wildcard `*` From</label>
+              <input type="number" id="batch-from" value="1" min="0" />
+            </div>
+            <div class="form-row">
+              <label for="batch-to">Wildcard `*` To</label>
+              <input type="number" id="batch-to" value="10" min="0" />
+            </div>
+            <div class="form-row">
+              <label for="batch-pad">Zero-Pad Width</label>
+              <input type="number" id="batch-pad" value="2" min="0" max="8" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="batch-urls-textarea">Or Paste Direct URLs (one per line)</label>
+            <textarea id="batch-urls-textarea" rows="4" placeholder="https://example.com/a.zip&#10;https://example.com/b.zip"></textarea>
+          </div>
+
+          <div class="pane-subhead">
+            <span>Expanded Preview</span>
+            <span id="batch-preview-count" class="mono">0 URLs</span>
+          </div>
+          <div id="batch-preview-list" class="preview-list mono"></div>
+
+          <div class="form-grid-2" style="margin-top: 10px;">
+            <div class="form-row">
+              <label for="batch-queue-select">Assign to Queue</label>
+              <select id="batch-queue-select"></select>
+            </div>
+            <div class="form-row">
+              <label for="batch-threads">Threads per File</label>
+              <input type="number" id="batch-threads" min="1" max="32" value="8" />
+            </div>
+          </div>
+
+          <div class="modal-inline-actions">
+            <button id="btn-batch-queue" class="btn btn-subtle">Add Batch to Queue</button>
+            <button id="btn-batch-start" class="btn btn-primary">Download Batch Now</button>
+          </div>
+        </div>
+
+        <div id="tab-pane-grabber" class="tab-pane">
+          <div class="form-row">
+            <label for="grab-url-input">Webpage URL to Scan</label>
+            <div class="input-with-btn">
+              <input type="url" id="grab-url-input" placeholder="https://example.com/downloads" />
+              <button id="btn-grab-scan" class="btn btn-primary">Scan Page</button>
+            </div>
+          </div>
+
+          <div class="grab-controls-row">
+            <label class="checkbox-inline" for="grab-probe-sizes">
+              <input type="checkbox" id="grab-probe-sizes" checked />
+              <span>Probe file sizes</span>
+            </label>
+            <div id="grab-filter-pills" class="pill-bar"></div>
+          </div>
+
+          <div class="grab-select-bar">
+            <button id="btn-grab-sel-all" class="btn btn-mini">Select Visible</button>
+            <button id="btn-grab-sel-none" class="btn btn-mini">Deselect All</button>
+            <span id="grab-count-label" class="mono">0 links found</span>
+          </div>
+
+          <div class="grab-results-wrap">
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th style="width:28px"></th>
+                  <th>File</th>
+                  <th>Type</th>
+                  <th>Size</th>
+                </tr>
+              </thead>
+              <tbody id="grab-results-body"></tbody>
+            </table>
+          </div>
+
+          <div class="modal-inline-actions">
+            <button id="btn-grab-download" class="btn btn-primary">Download Selected</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Scheduler & Queues -->
+  <div id="modal-scheduler" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="scheduler-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="scheduler-title">Queues &amp; Scheduler</h2>
+        <button id="btn-sched-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body scheduler-layout">
+        <div class="sched-left">
+          <div class="pane-subhead">
+            <span>Queues</span>
+            <button id="btn-sched-new" class="btn btn-mini">+ New</button>
+          </div>
+          <ul id="sched-queue-list" class="sched-list"></ul>
+        </div>
+
+        <div class="sched-right">
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="sched-name">Queue Name</label>
+              <input type="text" id="sched-name" />
+            </div>
+            <div class="form-row">
+              <label for="sched-max-concurrent">Max Concurrent Downloads</label>
+              <input type="number" id="sched-max-concurrent" min="1" max="16" value="4" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label class="checkbox-inline" for="sched-enabled">
+              <input type="checkbox" id="sched-enabled" />
+              <span>Enable Daily Automatic Schedule</span>
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="sched-start-time">Daily Start Time</label>
+              <input type="time" id="sched-start-time" value="01:00" />
+            </div>
+            <div class="form-row">
+              <label for="sched-stop-time">Daily Stop Time</label>
+              <input type="time" id="sched-stop-time" value="06:00" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>Active Days</label>
+            <div id="sched-days" class="days-row"></div>
+          </div>
+
+          <div class="form-row">
+            <label class="checkbox-inline" for="sched-auto-stop">
+              <input type="checkbox" id="sched-auto-stop" />
+              <span>Automatically stop queue when empty or past stop time</span>
+            </label>
+          </div>
+
+          <div class="sched-actions-bar">
+            <div class="footer-left">
+              <button id="btn-sched-start" class="btn btn-subtle">Start Queue Now</button>
+              <button id="btn-sched-stop" class="btn btn-subtle">Stop Queue</button>
+              <button id="btn-sched-delete" class="btn btn-subtle btn-danger-hover">Delete Queue</button>
+            </div>
+            <button id="btn-sched-save" class="btn btn-primary">Save Queue</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: Options / Settings -->
+  <div id="modal-options" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="options-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="options-title">HyperIDM Options</h2>
+        <button id="btn-options-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label for="opt-download-dir">Default Base Download Folder</label>
+          <input type="text" id="opt-download-dir" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="opt-default-threads">Default Connections per File (1-32)</label>
+            <input type="number" id="opt-default-threads" min="1" max="32" value="8" />
+          </div>
+          <div class="form-row">
+            <label for="opt-ext-min-kb">Min Intercept Size (KB, 0 = all)</label>
+            <input type="number" id="opt-ext-min-kb" min="0" value="0" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="opt-proxy-url">Proxy Server (HTTP, HTTPS, or SOCKS5)</label>
+          <input type="text" id="opt-proxy-url" placeholder="e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080" />
+        </div>
+
+        <div class="form-row">
+          <label for="opt-user-agent">Default User-Agent</label>
+          <input type="text" id="opt-user-agent" />
+        </div>
+
+        <div class="form-row">
+          <label for="opt-ext-list">Monitored Extensions (comma-separated)</label>
+          <input type="text" id="opt-ext-list" />
+        </div>
+
+        <div class="options-checks">
+          <label class="checkbox-inline" for="opt-clipboard-monitor">
+            <input type="checkbox" id="opt-clipboard-monitor" />
+            <span>Monitor clipboard for downloadable URLs</span>
+          </label>
+          <label class="checkbox-inline" for="opt-ext-capture">
+            <input type="checkbox" id="opt-ext-capture" />
+            <span>Auto-capture downloads from Chrome / Edge extension</span>
+          </label>
+          <label class="checkbox-inline" for="opt-ext-dialog">
+            <input type="checkbox" id="opt-ext-dialog" />
+            <span>Show confirmation dialog before starting browser-captured downloads</span>
+          </label>
+          <label class="checkbox-inline" for="opt-auto-resume">
+            <input type="checkbox" id="opt-auto-resume" />
+            <span>Auto-resume unfinished downloads on startup</span>
+          </label>
+          <label class="checkbox-inline" for="opt-win-startup">
+            <input type="checkbox" id="opt-win-startup" />
+            <span>Launch HyperIDM silently on Windows startup</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-options-cancel" class="btn btn-subtle">Cancel</button>
+        <button id="btn-options-save" class="btn btn-primary">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: Browser Extension Setup Guide -->
+  <div id="modal-ext-guide" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ext-guide-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="ext-guide-title">Chrome &amp; Microsoft Edge Extension</h2>
+        <button id="btn-ext-guide-close" class="btn-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="guide-lead">HyperIDM includes a Manifest V3 extension in the <code>browser-extension/</code> folder for automatic download interception, authenticated cookie forwarding, right-click context menus, and video download overlays.</p>
+        <ol class="guide-steps">
+          <li>Open <code>edge://extensions</code> (Microsoft Edge) or <code>chrome://extensions</code> (Google Chrome).</li>
+          <li>Enable <strong>Developer mode</strong> in the top/bottom corner.</li>
+          <li>Click <strong>Load unpacked</strong> and select the <code>browser-extension</code> folder next to <code>HyperIDM.exe</code>.</li>
+          <li>Ensure the extension connects to local port <strong class="mono">16888</strong> (default).</li>
+        </ol>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-ext-guide-ok" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clipboard URL Detection Toast -->
+  <div id="clipboard-toast" class="toast hidden" role="status">
+    <div class="toast-body">
+      <div class="toast-title">Downloadable URL Detected on Clipboard</div>
+      <div id="clipboard-toast-filename" class="toast-url mono"></div>
+    </div>
+    <div class="toast-actions">
+      <button id="btn-clipboard-add" class="btn btn-primary btn-mini">Download</button>
+      <button id="btn-clipboard-dismiss" class="btn btn-subtle btn-mini">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- App Feedback Toast -->
+  <div id="status-toast" class="status-toast hidden" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

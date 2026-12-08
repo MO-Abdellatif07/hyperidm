@@ -1,0 +1,34 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 320px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 12.5px;
+  background: #0F141A;
+  color: #EEF2F6;
+}
+.popup-wrap { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.popup-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #263241; padding-bottom: 8px; }
+.title-row { display: flex; align-items: center; gap: 7px; }
+.title-row h1 { margin: 0; font-size: 14px; font-weight: 700; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; }
+.dot.online { background: #10B981; }
+.dot.offline { background: #EF4444; }
+.conn-label { font-size: 11px; color: #9AA8BA; }
+
+.toggles { display: flex; flex-direction: column; gap: 7px; background: #151C24; border: 1px solid #263241; border-radius: 6px; padding: 9px; }
+.row-toggle { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+.port-row { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.port-row input { width: 76px; background: #0D1217; border: 1px solid #263241; color: #EEF2F6; border-radius: 4px; padding: 3px 6px; text-align: right; }
+
+.btn { width: 100%; border: none; border-radius: 6px; padding: 8px 10px; font-weight: 600; cursor: pointer; font-size: 12.5px; }
+.btn-primary { background: #0A84FF; color: #FFFFFF; }
+.btn-primary:hover { background: #0070E0; }
+
+.media-section { background: #151C24; border: 1px solid #263241; border-radius: 6px; padding: 8px; }
+.media-title { font-size: 11px; color: #9AA8BA; margin-bottom: 6px; font-weight: 600; }
+.media-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+.media-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: #1B2430; border: 1px solid #263241; border-radius: 4px; padding: 5px 7px; }
+.media-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-size: 11.5px; }
+.btn-dl { background: #0A84FF; color: #FFF; border: none; border-radius: 4px; padding: 3px 7px; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+.empty-media { color: #64748B; font-size: 11.5px; text-align: center; padding: 10px 0; }
