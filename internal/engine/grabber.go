@@ -27,7 +27,7 @@ var (
 // ExpandBatchPattern expands wildcard URLs:
 // 1. Numeric bracket ranges like file_[01-20].zip
 // 2. Single-letter bracket ranges like part_[a-e].rar
-// 3. IDM '*' wildcard replaced with from..to zero-padded to padWidth
+// 3. '*' wildcard replaced with from..to zero-padded to padWidth
 func ExpandBatchPattern(pattern string, from, to, padWidth int) ([]string, error) {
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {

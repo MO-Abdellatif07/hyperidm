@@ -1,6 +1,6 @@
 # HyperIDM
 
-**HyperIDM** is a high-speed, Windows-compatible Download Manager engineered in pure Go (`CGO_ENABLED=0`) with the full feature set of Internet Download Manager (IDM) and a standalone zero-dependency Windows desktop executable (`HyperIDM.exe`).
+**HyperIDM** is a standalone, high-speed multi-connection download manager for Windows and Linux built in pure Go (`CGO_ENABLED=0`), featuring dynamic file segmentation, pause/resume persistence, multi-queue scheduling, bandwidth limiting, batch and webpage link grabbing, checksum verification, and a Chrome/Edge Manifest V3 browser extension.
 
 ## Key Features
 

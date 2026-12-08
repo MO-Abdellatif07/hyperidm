@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// DefaultCategories returns the standard IDM download category rules.
+// DefaultCategories returns the default download category rules.
 func DefaultCategories() []CategoryRule {
 	return []CategoryRule{
 		{

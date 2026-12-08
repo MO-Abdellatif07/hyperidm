@@ -77,7 +77,7 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 		AutoFocus: true,
 		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "HyperIDM — Internet Download Manager",
+			Title:  "HyperIDM — Multi-Connection Download Manager",
 			Width:  1280,
 			Height: 820,
 			Center: true,
