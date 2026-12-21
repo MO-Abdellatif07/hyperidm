@@ -20,8 +20,10 @@
 
 ## Windows Usage & Extension Setup
 
-1. Run `dist/HyperIDM.exe` (or extract `dist/HyperIDM-Windows-Portable.zip`).
-2. To install the browser extension in Microsoft Edge or Google Chrome:
+1. Download the pre-built **`HyperIDM-Windows-Portable.zip`** (or standalone **`HyperIDM.exe`**) from the [GitHub Releases page](https://github.com/MO-Abdellatif07/hyperidm/releases/latest) and extract it to a permanent folder.
+   *(Note: compiled binaries are not committed to the source repository — `dist/` is only created locally if you build from source with `make build-windows`.)*
+2. Double-click `HyperIDM.exe` to run it.
+3. To install the browser extension in Microsoft Edge or Google Chrome:
    - Navigate to `edge://extensions` or `chrome://extensions`
    - Turn on **Developer mode**
    - Click **Load unpacked** and select `browser-extension/`
