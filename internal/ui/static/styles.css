@@ -1614,6 +1614,21 @@ code {
   flex-wrap: wrap;
 }
 
+.update-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#update-toast {
+  bottom: 84px;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
 @media (max-width: 920px) {
   #sidebar { width: 180px; }
   #inspector-body { grid-template-columns: 1fr; height: auto; }

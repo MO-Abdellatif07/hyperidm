@@ -232,3 +232,73 @@ func TestCloseToTraySettingAndWindowHooks(t *testing.T) {
 		t.Fatalf("expected CloseToTray=false to persist across restart")
 	}
 }
+
+func TestUpdateEndpoints(t *testing.T) {
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"tag_name": "v8.5.0",
+			"name":     "HyperIDM v8.5.0",
+			"body":     "Changelog entry",
+			"html_url": "https://github.com/MO-Abdellatif07/hyperidm/releases/tag/v8.5.0",
+			"assets": []map[string]interface{}{
+				{"name": "HyperIDM-Setup.exe", "size": 12345, "browser_download_url": "https://example.com/HyperIDM-Setup.exe"},
+				{"name": "hyperidm-linux-amd64", "size": 23456, "browser_download_url": "https://example.com/hyperidm-linux-amd64"},
+			},
+		})
+	}))
+	defer ghSrv.Close()
+
+	mgr, err := engine.NewManager(filepath.Join(t.TempDir(), "cfg"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Shutdown()
+	mgr.SetUpdateAPIURL(ghSrv.URL)
+
+	apiSrv := NewServer(mgr, ui.StaticFS(), PlatformHooks{}, "127.0.0.1:0")
+	ts := httptest.NewServer(apiSrv.Handler())
+	defer ts.Close()
+
+	// Verify /api/health returns engine.AppVersion
+	hResp, err := http.Get(ts.URL + "/api/health")
+	if err != nil || hResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/health failed: err=%v resp=%+v", err, hResp)
+	}
+	var health map[string]interface{}
+	if err := json.NewDecoder(hResp.Body).Decode(&health); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	_ = hResp.Body.Close()
+	if health["version"] != engine.AppVersion {
+		t.Fatalf("health version = %v, want %s", health["version"], engine.AppVersion)
+	}
+
+	// Verify GET /api/updates baseline
+	uResp, err := http.Get(ts.URL + "/api/updates")
+	if err != nil || uResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/updates failed: err=%v resp=%+v", err, uResp)
+	}
+	var baseline engine.UpdateCheckResult
+	if err := json.NewDecoder(uResp.Body).Decode(&baseline); err != nil {
+		t.Fatalf("decode updates baseline: %v", err)
+	}
+	_ = uResp.Body.Close()
+	if baseline.CurrentVersion != engine.AppVersion {
+		t.Fatalf("baseline currentVersion = %q, want %q", baseline.CurrentVersion, engine.AppVersion)
+	}
+
+	// Verify POST /api/updates/check detects newer mock release
+	cResp, err := http.Post(ts.URL+"/api/updates/check", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil || cResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/updates/check failed: err=%v resp=%+v", err, cResp)
+	}
+	var checked engine.UpdateCheckResult
+	if err := json.NewDecoder(cResp.Body).Decode(&checked); err != nil {
+		t.Fatalf("decode update check: %v", err)
+	}
+	_ = cResp.Body.Close()
+	if !checked.UpdateAvailable || checked.LatestVersion != "8.5.0" || checked.AssetURL == "" {
+		t.Fatalf("unexpected update check result: %+v", checked)
+	}
+}

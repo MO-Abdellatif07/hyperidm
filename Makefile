@@ -1,5 +1,7 @@
 .PHONY: all build-windows build-linux fetch-ytdlp test package clean
 
+VERSION ?= 1.2.0
+
 all: test build-windows build-linux package
 
 test:
@@ -7,11 +9,11 @@ test:
 
 build-windows:
 	mkdir -p dist
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -s -w" -o dist/HyperIDM.exe ./cmd/hyperidm
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -s -w -X hyperidm/internal/engine.AppVersion=$(VERSION)" -o dist/HyperIDM.exe ./cmd/hyperidm
 
 build-linux:
 	mkdir -p dist
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o dist/hyperidm-linux-amd64 ./cmd/hyperidm
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X hyperidm/internal/engine.AppVersion=$(VERSION)" -o dist/hyperidm-linux-amd64 ./cmd/hyperidm
 
 fetch-ytdlp:
 	mkdir -p dist/cache

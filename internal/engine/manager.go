@@ -48,6 +48,10 @@ type Manager struct {
 	toolchainMessage    string
 	cachedYtDlpPath     string
 	cachedYtDlpVer      string
+
+	updateMu     sync.RWMutex
+	lastUpdate   *UpdateCheckResult
+	updateAPIURL string
 }
 
 // NewManager initializes the download engine, restoring state.json if present.
@@ -88,6 +92,9 @@ func NewManager(configDir string) (*Manager, error) {
 		}
 		if st.Version < 2 {
 			m.settings.CloseToTray = true
+		}
+		if st.Version < 3 {
+			m.settings.AutoCheckUpdates = true
 		}
 		if len(m.settings.Categories) == 0 {
 			m.settings.Categories = DefaultCategories()
@@ -433,7 +440,7 @@ func (m *Manager) saveStateImmediate() {
 		}
 	}
 	st := &PersistedState{
-		Version:  2,
+		Version:  3,
 		Tasks:    tasks,
 		Queues:   queues,
 		Settings: m.settings,

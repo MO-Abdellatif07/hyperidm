@@ -99,6 +99,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/video/probe", s.handleVideoProbe)
 	s.mux.HandleFunc("GET /api/toolchain", s.handleToolchainStatus)
 	s.mux.HandleFunc("POST /api/toolchain/install", s.handleToolchainInstall)
+	s.mux.HandleFunc("GET /api/updates", s.handleGetUpdates)
+	s.mux.HandleFunc("POST /api/updates/check", s.handleCheckUpdates)
+	s.mux.HandleFunc("POST /api/updates/download", s.handleDownloadUpdate)
 
 	s.mux.HandleFunc("POST /api/downloads", s.handleAddDownload)
 	s.mux.HandleFunc("POST /api/downloads/batch", s.handleBatchDownloads)
@@ -156,7 +159,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"ok":          true,
 		"app":         "HyperIDM",
-		"version":     "1.1.0",
+		"version":     engine.AppVersion,
 		"activeCount": snap.ActiveCount,
 		"queuedCount": snap.QueuedCount,
 		"globalSpeed": snap.GlobalSpeed,
@@ -623,6 +626,28 @@ func (s *Server) handleToolchainInstall(w http.ResponseWriter, r *http.Request) 
 		"ok":     true,
 		"status": s.mgr.GetToolchainStatus(),
 	})
+}
+
+func (s *Server) handleGetUpdates(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.mgr.GetCachedUpdateStatus())
+}
+
+func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
+	res, err := s.mgr.CheckForUpdate(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDownloadUpdate(w http.ResponseWriter, r *http.Request) {
+	task, err := s.mgr.DownloadLatestUpdate(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, task)
 }
 
 func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request) {

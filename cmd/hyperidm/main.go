@@ -39,9 +39,8 @@ func main() {
 
 	var positionalURL string
 	for _, arg := range flag.Args() {
-		a := strings.TrimSpace(arg)
-		if strings.HasPrefix(a, "http://") || strings.HasPrefix(a, "https://") {
-			positionalURL = a
+		if parsed := parseCLIURLArg(arg); parsed != "" {
+			positionalURL = parsed
 			break
 		}
 	}
@@ -99,6 +98,9 @@ func main() {
 	}()
 
 	startPlatformClipboardMonitor(appCtx, mgr)
+	if !headless {
+		mgr.StartAutoUpdateChecker()
+	}
 
 	uiURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	if positionalURL != "" {
@@ -134,4 +136,27 @@ func tryActivateExisting(port int, targetURL string) bool {
 		}
 	}
 	return true
+}
+
+func parseCLIURLArg(raw string) string {
+	s := strings.TrimSpace(raw)
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return s
+	}
+	if strings.HasPrefix(lower, "hyperidm://") {
+		rest := strings.TrimSpace(s[len("hyperidm://"):])
+		restLower := strings.ToLower(rest)
+		if strings.HasPrefix(restLower, "http://") || strings.HasPrefix(restLower, "https://") {
+			return rest
+		}
+		if u, err := url.Parse(s); err == nil {
+			target := strings.TrimSpace(u.Query().Get("url"))
+			targetLower := strings.ToLower(target)
+			if strings.HasPrefix(targetLower, "http://") || strings.HasPrefix(targetLower, "https://") {
+				return target
+			}
+		}
+	}
+	return ""
 }

@@ -145,6 +145,7 @@ type Settings struct {
 	AutoResumeOnStartup       bool           `json:"autoResumeOnStartup"`
 	LaunchOnWindowsStartup    bool           `json:"launchOnWindowsStartup"`
 	CloseToTray               bool           `json:"closeToTray"`
+	AutoCheckUpdates          bool           `json:"autoCheckUpdates"`
 	Theme                     string         `json:"theme"` // "dark" | "light"
 	Port                      int            `json:"port"`
 	Categories                []CategoryRule `json:"categories,omitempty"`
@@ -233,6 +234,21 @@ type ToolchainStatus struct {
 	FFmpegPath      string `json:"ffmpegPath,omitempty"`
 	Installing      bool   `json:"installing"`
 	Message         string `json:"message,omitempty"`
+}
+
+// UpdateCheckResult describes the outcome of comparing AppVersion against the latest GitHub Release.
+type UpdateCheckResult struct {
+	CurrentVersion  string    `json:"currentVersion"`
+	LatestVersion   string    `json:"latestVersion"`
+	UpdateAvailable bool      `json:"updateAvailable"`
+	ReleaseName     string    `json:"releaseName,omitempty"`
+	ReleaseNotes    string    `json:"releaseNotes,omitempty"`
+	ReleaseURL      string    `json:"releaseUrl,omitempty"`
+	AssetName       string    `json:"assetName,omitempty"`
+	AssetURL        string    `json:"assetUrl,omitempty"`
+	AssetSize       int64     `json:"assetSize,omitempty"`
+	PublishedAt     string    `json:"publishedAt,omitempty"`
+	CheckedAt       time.Time `json:"checkedAt"`
 }
 
 // AddDownloadRequest contains all options for creating a new download task.

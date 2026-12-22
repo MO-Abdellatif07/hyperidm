@@ -24,6 +24,8 @@
     clipboardURL: "",
     lastProbedURL: "",
     lastProbeResult: null,
+    updateStatus: null,
+    dismissedUpdateVersion: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1200,6 +1202,104 @@
     } catch {}
   }
 
+  function renderUpdateStatus(u) {
+    if (!u) return;
+    state.updateStatus = u;
+    $("opt-app-version").textContent = u.currentVersion ? `v${u.currentVersion}` : "-";
+
+    const latestEl = $("opt-latest-version");
+    const msgEl = $("opt-update-msg");
+    const dlBtn = $("btn-download-update");
+    const notesLink = $("link-release-notes");
+
+    if (u.updateAvailable && u.latestVersion) {
+      latestEl.textContent = `v${u.latestVersion} (available)`;
+      latestEl.style.color = "var(--emerald)";
+      msgEl.textContent = u.assetName
+        ? `Ready to download ${u.assetName}${u.assetSize > 0 ? ` (${formatBytes(u.assetSize)})` : ""}.`
+        : "A newer release is available on GitHub.";
+      dlBtn.classList.toggle("hidden", !u.assetUrl);
+      if (u.releaseUrl) {
+        notesLink.href = u.releaseUrl;
+        notesLink.classList.remove("hidden");
+      } else {
+        notesLink.classList.add("hidden");
+      }
+
+      if (u.latestVersion !== state.dismissedUpdateVersion) {
+        $("update-toast-version").textContent = `v${u.currentVersion} → v${u.latestVersion}`;
+        const toastNotes = $("link-update-toast-notes");
+        if (u.releaseUrl) {
+          toastNotes.href = u.releaseUrl;
+          toastNotes.classList.remove("hidden");
+        } else {
+          toastNotes.classList.add("hidden");
+        }
+        $("btn-update-toast-download").classList.toggle("hidden", !u.assetUrl);
+        $("update-toast").classList.remove("hidden");
+      }
+    } else if (u.checkedAt && u.latestVersion) {
+      latestEl.textContent = `v${u.latestVersion} (up to date)`;
+      latestEl.style.color = "var(--text-secondary)";
+      msgEl.textContent = "You are running the latest version of HyperIDM.";
+      dlBtn.classList.add("hidden");
+      if (u.releaseUrl) {
+        notesLink.href = u.releaseUrl;
+        notesLink.classList.remove("hidden");
+      } else {
+        notesLink.classList.add("hidden");
+      }
+      $("update-toast").classList.add("hidden");
+    } else {
+      latestEl.textContent = "Not checked";
+      latestEl.style.color = "";
+      msgEl.textContent = "";
+      dlBtn.classList.add("hidden");
+      notesLink.classList.add("hidden");
+    }
+  }
+
+  async function refreshUpdateStatus() {
+    try {
+      const u = await api("/api/updates");
+      renderUpdateStatus(u);
+    } catch {}
+  }
+
+  async function checkUpdatesNow() {
+    const btn = $("btn-check-updates");
+    btn.disabled = true;
+    btn.textContent = "Checking...";
+    $("opt-update-msg").textContent = "Querying GitHub Releases...";
+    try {
+      state.dismissedUpdateVersion = "";
+      const u = await api("/api/updates/check", { method: "POST" });
+      renderUpdateStatus(u);
+      showStatusToast(u.updateAvailable ? `Update v${u.latestVersion} available!` : "HyperIDM is up to date");
+    } catch (e) {
+      $("opt-update-msg").textContent = `Update check failed: ${e.message}`;
+      showStatusToast(e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Check for Updates";
+    }
+  }
+
+  async function downloadUpdateNow() {
+    try {
+      const task = await api("/api/updates/download", { method: "POST" });
+      $("update-toast").classList.add("hidden");
+      $("modal-options").classList.add("hidden");
+      if (task && task.id) {
+        state.focusedId = task.id;
+        upsertTask(task);
+      }
+      showStatusToast(`Downloading update ${task.fileName || ""}`);
+    } catch (e) {
+      showStatusToast(e.message, true);
+    }
+  }
+
   // Modal: Options
   function openOptionsModal() {
     const s = state.settings;
@@ -1215,8 +1315,10 @@
     $("opt-auto-resume").checked = Boolean(s.autoResumeOnStartup);
     $("opt-close-to-tray").checked = s.closeToTray !== false;
     $("opt-win-startup").checked = Boolean(s.launchOnWindowsStartup);
+    $("opt-auto-updates").checked = s.autoCheckUpdates !== false;
     $("modal-options").classList.remove("hidden");
     refreshToolchainStatus();
+    refreshUpdateStatus();
   }
 
   // Event Stream (SSE)
@@ -1276,6 +1378,11 @@
         }
       } catch {}
     });
+    es.addEventListener("update_status", (ev) => {
+      try {
+        renderUpdateStatus(JSON.parse(ev.data));
+      } catch {}
+    });
     es.onerror = () => {
       $("server-status-dot").classList.add("offline");
     };
@@ -1299,6 +1406,15 @@
       } catch (e) {
         showStatusToast(e.message, true);
       }
+    };
+    $("btn-check-updates").onclick = checkUpdatesNow;
+    $("btn-download-update").onclick = downloadUpdateNow;
+    $("btn-update-toast-download").onclick = downloadUpdateNow;
+    $("btn-update-toast-dismiss").onclick = () => {
+      if (state.updateStatus && state.updateStatus.latestVersion) {
+        state.dismissedUpdateVersion = state.updateStatus.latestVersion;
+      }
+      $("update-toast").classList.add("hidden");
     };
     $("btn-add-start").onclick = () => submitAddDownload(true);
     $("btn-add-queue").onclick = () => submitAddDownload(false);
@@ -1451,6 +1567,7 @@
         autoResumeOnStartup: $("opt-auto-resume").checked,
         closeToTray: $("opt-close-to-tray").checked,
         launchOnWindowsStartup: $("opt-win-startup").checked,
+        autoCheckUpdates: $("opt-auto-updates").checked,
       };
       try {
         await api("/api/settings", { method: "PUT", body: JSON.stringify(updated) });

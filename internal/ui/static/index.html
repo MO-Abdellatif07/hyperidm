@@ -716,6 +716,10 @@
             <input type="checkbox" id="opt-win-startup" />
             <span>Launch HyperIDM silently on Windows startup</span>
           </label>
+          <label class="checkbox-inline" for="opt-auto-updates">
+            <input type="checkbox" id="opt-auto-updates" />
+            <span>Automatically check for HyperIDM updates on startup</span>
+          </label>
         </div>
 
         <div class="toolchain-card">
@@ -732,6 +736,26 @@
             <span id="opt-toolchain-ffmpeg" class="mono">Checking...</span>
           </div>
           <div id="opt-toolchain-msg" class="toolchain-msg"></div>
+        </div>
+
+        <div class="toolchain-card">
+          <div class="toolchain-head">
+            <span class="toolchain-title">Application Updates</span>
+            <button id="btn-check-updates" class="btn btn-mini" type="button">Check for Updates</button>
+          </div>
+          <div class="toolchain-row">
+            <span>Installed Version</span>
+            <span id="opt-app-version" class="mono">-</span>
+          </div>
+          <div class="toolchain-row">
+            <span>Latest Release</span>
+            <span id="opt-latest-version" class="mono">Not checked</span>
+          </div>
+          <div id="opt-update-msg" class="toolchain-msg"></div>
+          <div class="update-actions-row">
+            <button id="btn-download-update" class="btn btn-primary btn-mini hidden" type="button">Download Update</button>
+            <a id="link-release-notes" class="btn btn-subtle btn-mini hidden" target="_blank" rel="noopener">Release Notes</a>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -772,6 +796,19 @@
     <div class="toast-actions">
       <button id="btn-clipboard-add" class="btn btn-primary btn-mini">Download</button>
       <button id="btn-clipboard-dismiss" class="btn btn-subtle btn-mini">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- Update Available Toast -->
+  <div id="update-toast" class="toast hidden" role="status">
+    <div class="toast-body">
+      <div class="toast-title">HyperIDM Update Available</div>
+      <div id="update-toast-version" class="toast-url mono"></div>
+    </div>
+    <div class="toast-actions">
+      <button id="btn-update-toast-download" class="btn btn-primary btn-mini" type="button">Download</button>
+      <a id="link-update-toast-notes" class="btn btn-subtle btn-mini hidden" target="_blank" rel="noopener">Notes</a>
+      <button id="btn-update-toast-dismiss" class="btn btn-subtle btn-mini" type="button">Dismiss</button>
     </div>
   </div>
 

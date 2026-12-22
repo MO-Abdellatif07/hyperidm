@@ -28,6 +28,7 @@ func DefaultSettings(configDir string) Settings {
 		AutoResumeOnStartup:       false,
 		LaunchOnWindowsStartup:    false,
 		CloseToTray:               true,
+		AutoCheckUpdates:          true,
 		Theme:                     "dark",
 		Port:                      16888,
 		Categories:                DefaultCategories(),
