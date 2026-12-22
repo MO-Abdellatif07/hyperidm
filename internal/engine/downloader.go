@@ -100,10 +100,19 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 		task.limiter.SetRate(task.SpeedLimitBPS)
 	}
 
+	protocol := task.Protocol
+	if protocol == "" {
+		protocol = ClassifyURLProtocol(task.URL, task.ContentType)
+		task.Protocol = protocol
+	}
+
 	needProbe := task.TotalSize == 0 && len(task.Segments) == 0 && !task.AcceptRanges
 	// Actually TotalSize == -1 means unknown after probing; only probe if TotalSize < -1 or Probing status or freshly added without probe
 	if task.Status == StatusProbing {
 		needProbe = true
+	}
+	if protocol == "hls" || protocol == "ytdlp" {
+		needProbe = false
 	}
 	task.mu.Unlock()
 
@@ -163,25 +172,39 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	acceptRanges := task.AcceptRanges
 	totalSize := task.TotalSize
 	targetPath := task.TargetPath
+	protocol = task.Protocol
 	task.mu.Unlock()
 
 	m.broadcastTask(task)
 
 	partPath := targetPath + ".part"
+	usedYTDLP := false
 
 	var dlErr error
-	if acceptRanges && totalSize > 0 {
-		dlErr = m.downloadSegmented(ctx, task, client, partPath, totalSize)
-	} else if totalSize == 0 {
-		// Empty 0-byte file
-		f, err := os.OpenFile(partPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0644)
-		if err != nil {
-			dlErr = err
-		} else {
-			_ = f.Close()
+	switch protocol {
+	case "hls":
+		var delegated bool
+		delegated, dlErr = m.downloadHLS(ctx, task, client)
+		if delegated {
+			usedYTDLP = true
 		}
-	} else {
-		dlErr = m.downloadSingleStream(ctx, task, client, partPath)
+	case "ytdlp":
+		usedYTDLP = true
+		dlErr = m.downloadYTDLP(ctx, task)
+	default:
+		if acceptRanges && totalSize > 0 {
+			dlErr = m.downloadSegmented(ctx, task, client, partPath, totalSize)
+		} else if totalSize == 0 {
+			// Empty 0-byte file
+			f, err := os.OpenFile(partPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0644)
+			if err != nil {
+				dlErr = err
+			} else {
+				_ = f.Close()
+			}
+		} else {
+			dlErr = m.downloadSingleStream(ctx, task, client, partPath)
+		}
 	}
 
 	if dlErr != nil {
@@ -207,6 +230,7 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	task.mu.Lock()
 	task.Status = StatusVerifying
 	task.ActiveConnections = 0
+	targetPath = task.TargetPath
 	expectedSum := strings.TrimSpace(strings.ToLower(task.ExpectedChecksum))
 	algo := strings.TrimSpace(strings.ToLower(task.ChecksumAlgo))
 	if algo == "" && expectedSum != "" {
@@ -219,7 +243,12 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	task.mu.Unlock()
 	m.broadcastTask(task)
 
-	shaHex, md5Hex, sumErr := computeFileChecksums(partPath)
+	checksumPath := partPath
+	if usedYTDLP {
+		checksumPath = targetPath
+	}
+
+	shaHex, md5Hex, sumErr := computeFileChecksums(checksumPath)
 	if sumErr != nil {
 		task.mu.Lock()
 		task.Status = StatusError
@@ -251,13 +280,15 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	task.mu.Unlock()
 
 	// Rename .part to final target path (all file handles are already closed!)
-	if err := os.Rename(partPath, targetPath); err != nil {
-		task.mu.Lock()
-		task.Status = StatusError
-		task.Error = fmt.Sprintf("failed to finalize file: %v", err)
-		task.addLogLocked("error", task.Error)
-		task.mu.Unlock()
-		return
+	if !usedYTDLP {
+		if err := os.Rename(partPath, targetPath); err != nil {
+			task.mu.Lock()
+			task.Status = StatusError
+			task.Error = fmt.Sprintf("failed to finalize file: %v", err)
+			task.addLogLocked("error", task.Error)
+			task.mu.Unlock()
+			return
+		}
 	}
 
 	now := time.Now()

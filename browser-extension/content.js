@@ -20,12 +20,12 @@
     if (overlayBtn) return overlayBtn;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = "Download with HyperIDM";
+    btn.textContent = "Download Video • HyperIDM";
     Object.assign(btn.style, {
       position: "fixed",
       zIndex: "2147483647",
       display: "none",
-      padding: "6px 12px",
+      padding: "7px 13px",
       borderRadius: "6px",
       border: "1px solid rgba(255,255,255,0.22)",
       background: "#0A84FF",
@@ -34,23 +34,27 @@
       fontSize: "12px",
       fontWeight: "600",
       cursor: "pointer",
-      boxShadow: "0 6px 18px rgba(0,0,0,0.35)"
+      boxShadow: "0 6px 18px rgba(0,0,0,0.40)"
     });
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
     btn.addEventListener("mouseleave", () => scheduleHide());
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!activeVideo) return;
-      const src = activeVideo.currentSrc || activeVideo.src;
-      if (!src || !/^https?:\/\//i.test(src)) return;
-      btn.textContent = "Sent to HyperIDM";
+      const videoSrc = activeVideo ? activeVideo.currentSrc || activeVideo.src || "" : "";
+      btn.textContent = "Opening HyperIDM...";
       chrome.runtime.sendMessage(
-        { type: "send_to_hyperidm", url: src, referer: window.location.href },
-        () => {
+        {
+          type: "capture_page_video",
+          videoSrc,
+          pageUrl: window.location.href,
+          title: document.title
+        },
+        (res) => {
+          btn.textContent = res && res.accepted ? "Sent to HyperIDM" : "HyperIDM Offline";
           setTimeout(() => {
-            btn.textContent = "Download with HyperIDM";
-          }, 1500);
+            btn.textContent = "Download Video • HyperIDM";
+          }, 1800);
         }
       );
     });
@@ -60,10 +64,9 @@
   }
 
   function positionOverVideo(video) {
-    const src = video.currentSrc || video.src;
-    if (!overlayEnabled || !src || !/^https?:\/\//i.test(src)) return;
+    if (!overlayEnabled || document.fullscreenElement) return;
     const rect = video.getBoundingClientRect();
-    if (rect.width < 120 || rect.height < 80) return;
+    if (rect.width < 160 || rect.height < 90) return;
 
     const btn = ensureButton();
     activeVideo = video;
@@ -77,7 +80,7 @@
     hideTimer = setTimeout(() => {
       if (overlayBtn) overlayBtn.style.display = "none";
       activeVideo = null;
-    }, 350);
+    }, 450);
   }
 
   document.addEventListener(
@@ -92,6 +95,25 @@
     true
   );
 
+  // Also trigger when hovering player overlay containers common on YouTube / HTML5 players
+  document.addEventListener(
+    "mousemove",
+    (e) => {
+      if (!overlayEnabled || document.fullscreenElement) return;
+      const target = e.target;
+      if (!target || !target.closest) return;
+      const player = target.closest(".html5-video-player, .video-js, .jwplayer, .plyr");
+      if (player) {
+        const video = player.querySelector("video");
+        if (video) {
+          clearTimeout(hideTimer);
+          positionOverVideo(video);
+        }
+      }
+    },
+    { passive: true }
+  );
+
   document.addEventListener(
     "mouseout",
     (e) => {
@@ -101,4 +123,10 @@
     },
     true
   );
+
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement && overlayBtn) {
+      overlayBtn.style.display = "none";
+    }
+  });
 })();

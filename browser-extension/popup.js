@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const connLabel = document.getElementById("conn-label");
   const mediaList = document.getElementById("media-list");
   const mediaCount = document.getElementById("media-count");
+  const btnCaptureVideo = document.getElementById("btn-capture-video");
   const btnGrab = document.getElementById("btn-grab-page");
 
   const cfg = await chrome.storage.local.get({
@@ -44,6 +45,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
+  btnCaptureVideo.onclick = () => {
+    if (!tab || !tab.url) return;
+    chrome.runtime.sendMessage(
+      {
+        type: "capture_page_video",
+        tabId: tab.id,
+        pageUrl: tab.url,
+        title: tab.title || ""
+      },
+      () => window.close()
+    );
+  };
+
   btnGrab.onclick = () => {
     if (!tab || !tab.url) return;
     chrome.runtime.sendMessage({ type: "open_grabber", url: tab.url }, () => window.close());
@@ -54,31 +68,45 @@ document.addEventListener("DOMContentLoaded", async () => {
       const items = (resp && resp.items) || [];
       mediaCount.textContent = String(items.length);
       if (items.length === 0) {
-        mediaList.innerHTML = '<li class="empty-media">No media streams detected yet on this tab.</li>';
+        mediaList.innerHTML = '<li class="empty-media">No direct streams detected yet. Use "Download Video from This Page" above for YouTube &amp; embedded players.</li>';
         return;
       }
       mediaList.innerHTML = "";
       for (const it of items) {
         const li = document.createElement("li");
         li.className = "media-item";
+
+        const left = document.createElement("div");
+        left.className = "media-left";
+
+        const proto = (it.protocol || "VIDEO").toUpperCase();
+        const tag = document.createElement("span");
+        tag.className = `proto-tag ${proto.toLowerCase()}`;
+        tag.textContent = proto;
+
         const span = document.createElement("span");
         span.className = "media-name";
         span.textContent = it.fileName;
         span.title = it.url;
 
+        left.append(tag, span);
+
         const btn = document.createElement("button");
         btn.className = "btn-dl";
         btn.textContent = "Download";
+        const isStream = proto === "HLS" || proto === "DASH" || proto === "SMOOTH";
         btn.onclick = () => {
           btn.textContent = "Sent";
           chrome.runtime.sendMessage({
             type: "send_to_hyperidm",
             url: it.url,
             fileName: it.fileName,
-            referer: tab.url
+            title: tab.title || "",
+            referer: tab.url,
+            mode: isStream ? "video" : "download"
           });
         };
-        li.append(span, btn);
+        li.append(left, btn);
         mediaList.appendChild(li);
       }
     });

@@ -42,6 +42,17 @@ type LogEntry struct {
 	Message string    `json:"message"`
 }
 
+// BrowserCookie represents a single cookie exported from Chrome/Edge for Netscape cookie jars.
+type BrowserCookie struct {
+	Domain         string  `json:"domain"`
+	Path           string  `json:"path"`
+	Secure         bool    `json:"secure"`
+	ExpirationDate float64 `json:"expirationDate"`
+	Name           string  `json:"name"`
+	Value          string  `json:"value"`
+	HostOnly       bool    `json:"hostOnly"`
+}
+
 // DownloadTask represents a single managed download with all metadata and segment state.
 type DownloadTask struct {
 	ID                string            `json:"id"`
@@ -53,6 +64,11 @@ type DownloadTask struct {
 	Category          string            `json:"category"`
 	QueueID           string            `json:"queueId"`
 	Status            TaskStatus        `json:"status"`
+	Protocol          string            `json:"protocol,omitempty"` // "http" | "hls" | "ytdlp"
+	FormatID          string            `json:"formatId,omitempty"`
+	VideoTitle        string            `json:"videoTitle,omitempty"`
+	ThumbnailURL      string            `json:"thumbnailUrl,omitempty"`
+	DurationSec       float64           `json:"durationSec,omitempty"`
 	TotalSize         int64             `json:"totalSize"` // -1 if unknown
 	Downloaded        int64             `json:"downloaded"`
 	SpeedBPS          int64             `json:"speedBps"`
@@ -63,6 +79,7 @@ type DownloadTask struct {
 	SpeedLimitBPS     int64             `json:"speedLimitBps"` // 0 = unlimited
 	Headers           map[string]string `json:"headers,omitempty"`
 	Cookies           string            `json:"cookies,omitempty"`
+	CookieEntries     []BrowserCookie   `json:"cookieEntries,omitempty"`
 	Referer           string            `json:"referer,omitempty"`
 	UserAgent         string            `json:"userAgent,omitempty"`
 	Username          string            `json:"username,omitempty"`
@@ -140,13 +157,14 @@ type SpeedSample struct {
 
 // ProbeRequest specifies parameters for probing a remote URL.
 type ProbeRequest struct {
-	URL       string            `json:"url"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	Cookies   string            `json:"cookies,omitempty"`
-	Referer   string            `json:"referer,omitempty"`
-	UserAgent string            `json:"userAgent,omitempty"`
-	Username  string            `json:"username,omitempty"`
-	Password  string            `json:"password,omitempty"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Cookies       string            `json:"cookies,omitempty"`
+	CookieEntries []BrowserCookie   `json:"cookieEntries,omitempty"`
+	Referer       string            `json:"referer,omitempty"`
+	UserAgent     string            `json:"userAgent,omitempty"`
+	Username      string            `json:"username,omitempty"`
+	Password      string            `json:"password,omitempty"`
 }
 
 // ProbeResult returns metadata discovered before creating a download task.
@@ -160,6 +178,60 @@ type ProbeResult struct {
 	Category     string `json:"category"`
 	SaveDir      string `json:"saveDir"`
 	StatusCode   int    `json:"statusCode"`
+	IsStream     bool   `json:"isStream,omitempty"`
+	IsWebPage    bool   `json:"isWebPage,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
+}
+
+// VideoFormatOption describes one selectable quality/format for HLS or extracted streams.
+type VideoFormatOption struct {
+	ID         string  `json:"id"`
+	Label      string  `json:"label"`
+	Protocol   string  `json:"protocol"`
+	Ext        string  `json:"ext"`
+	Height     int     `json:"height,omitempty"`
+	FPS        float64 `json:"fps,omitempty"`
+	SizeApprox int64   `json:"sizeApprox,omitempty"`
+	VariantURL string  `json:"variantUrl,omitempty"`
+	AudioOnly  bool    `json:"audioOnly,omitempty"`
+}
+
+// VideoProbeRequest configures probing a streaming video URL or webpage.
+type VideoProbeRequest struct {
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Cookies       string            `json:"cookies,omitempty"`
+	CookieEntries []BrowserCookie   `json:"cookieEntries,omitempty"`
+	Referer       string            `json:"referer,omitempty"`
+	UserAgent     string            `json:"userAgent,omitempty"`
+	Title         string            `json:"title,omitempty"`
+}
+
+// VideoProbeResult describes available formats and metadata for a video stream.
+type VideoProbeResult struct {
+	IsStream          bool                `json:"isStream"`
+	Protocol          string              `json:"protocol"` // "hls" | "ytdlp"
+	URL               string              `json:"url"`
+	Title             string              `json:"title"`
+	Uploader          string              `json:"uploader,omitempty"`
+	DurationSec       float64             `json:"durationSec,omitempty"`
+	Thumbnail         string              `json:"thumbnail,omitempty"`
+	Extractor         string              `json:"extractor,omitempty"`
+	Formats           []VideoFormatOption `json:"formats"`
+	SuggestedFileName string              `json:"suggestedFileName"`
+	Category          string              `json:"category"`
+	SaveDir           string              `json:"saveDir"`
+}
+
+// ToolchainStatus reports installation status for yt-dlp and ffmpeg.
+type ToolchainStatus struct {
+	YtDlpInstalled  bool   `json:"ytDlpInstalled"`
+	YtDlpPath       string `json:"ytDlpPath,omitempty"`
+	YtDlpVersion    string `json:"ytDlpVersion,omitempty"`
+	FFmpegInstalled bool   `json:"ffmpegInstalled"`
+	FFmpegPath      string `json:"ffmpegPath,omitempty"`
+	Installing      bool   `json:"installing"`
+	Message         string `json:"message,omitempty"`
 }
 
 // AddDownloadRequest contains all options for creating a new download task.
@@ -169,11 +241,17 @@ type AddDownloadRequest struct {
 	SaveDir          string            `json:"saveDir,omitempty"`
 	Category         string            `json:"category,omitempty"`
 	QueueID          string            `json:"queueId,omitempty"`
+	Protocol         string            `json:"protocol,omitempty"`
+	FormatID         string            `json:"formatId,omitempty"`
+	VideoTitle       string            `json:"videoTitle,omitempty"`
+	ThumbnailURL     string            `json:"thumbnailUrl,omitempty"`
+	DurationSec      float64           `json:"durationSec,omitempty"`
 	MaxConnections   int               `json:"maxConnections,omitempty"`
 	SpeedLimitBPS    int64             `json:"speedLimitBps,omitempty"`
 	StartNow         *bool             `json:"startNow,omitempty"`
 	Headers          map[string]string `json:"headers,omitempty"`
 	Cookies          string            `json:"cookies,omitempty"`
+	CookieEntries    []BrowserCookie   `json:"cookieEntries,omitempty"`
 	Referer          string            `json:"referer,omitempty"`
 	UserAgent        string            `json:"userAgent,omitempty"`
 	Username         string            `json:"username,omitempty"`
@@ -228,6 +306,11 @@ func (t *DownloadTask) Clone() *DownloadTask {
 		Category:          t.Category,
 		QueueID:           t.QueueID,
 		Status:            t.Status,
+		Protocol:          t.Protocol,
+		FormatID:          t.FormatID,
+		VideoTitle:        t.VideoTitle,
+		ThumbnailURL:      t.ThumbnailURL,
+		DurationSec:       t.DurationSec,
 		TotalSize:         t.TotalSize,
 		Downloaded:        t.Downloaded,
 		SpeedBPS:          t.SpeedBPS,
@@ -249,6 +332,10 @@ func (t *DownloadTask) Clone() *DownloadTask {
 		Error:             t.Error,
 		CreatedAt:         t.CreatedAt,
 		RetryCount:        t.RetryCount,
+	}
+	if t.CookieEntries != nil {
+		cp.CookieEntries = make([]BrowserCookie, len(t.CookieEntries))
+		copy(cp.CookieEntries, t.CookieEntries)
 	}
 	if t.Headers != nil {
 		cp.Headers = make(map[string]string, len(t.Headers))

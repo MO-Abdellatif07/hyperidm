@@ -95,6 +95,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/state", s.handleState)
 	s.mux.HandleFunc("POST /api/probe", s.handleProbe)
+	s.mux.HandleFunc("POST /api/video/probe", s.handleVideoProbe)
+	s.mux.HandleFunc("GET /api/toolchain", s.handleToolchainStatus)
+	s.mux.HandleFunc("POST /api/toolchain/install", s.handleToolchainInstall)
 
 	s.mux.HandleFunc("POST /api/downloads", s.handleAddDownload)
 	s.mux.HandleFunc("POST /api/downloads/batch", s.handleBatchDownloads)
@@ -151,7 +154,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"ok":          true,
 		"app":         "HyperIDM",
-		"version":     "1.0.0",
+		"version":     "1.1.0",
 		"activeCount": snap.ActiveCount,
 		"queuedCount": snap.QueuedCount,
 		"globalSpeed": snap.GlobalSpeed,
@@ -590,17 +593,50 @@ func (s *Server) handleSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.mgr.Snapshot().Settings)
 }
 
+func (s *Server) handleVideoProbe(w http.ResponseWriter, r *http.Request) {
+	var req engine.VideoProbeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	res, err := s.mgr.ProbeVideoStream(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleToolchainStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.mgr.GetToolchainStatus())
+}
+
+func (s *Server) handleToolchainInstall(w http.ResponseWriter, r *http.Request) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		_, _ = s.mgr.UpdateToolchain(ctx)
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]interface{}{
+		"ok":     true,
+		"status": s.mgr.GetToolchainStatus(),
+	})
+}
+
 func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URL        string            `json:"url"`
-		FileName   string            `json:"fileName"`
-		FileSize   int64             `json:"fileSize"`
-		Cookies    string            `json:"cookies"`
-		Referer    string            `json:"referer"`
-		UserAgent  string            `json:"userAgent"`
-		Headers    map[string]string `json:"headers"`
-		ForceStart bool              `json:"forceStart"`
-		Mode       string            `json:"mode"` // "download" | "grabber"
+		URL           string                 `json:"url"`
+		FileName      string                 `json:"fileName"`
+		FileSize      int64                  `json:"fileSize"`
+		Title         string                 `json:"title"`
+		PageURL       string                 `json:"pageUrl"`
+		Cookies       string                 `json:"cookies"`
+		CookieEntries []engine.BrowserCookie `json:"cookieEntries"`
+		Referer       string                 `json:"referer"`
+		UserAgent     string                 `json:"userAgent"`
+		Headers       map[string]string      `json:"headers"`
+		ForceStart    bool                   `json:"forceStart"`
+		Mode          string                 `json:"mode"` // "download" | "video" | "grabber"
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request JSON")
@@ -631,6 +667,34 @@ func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	proto := engine.ClassifyURLProtocol(req.URL, "")
+	if req.Mode == "video" || proto != "http" {
+		if s.hooks.ActivateWindow != nil {
+			s.hooks.ActivateWindow("")
+		}
+		s.mgr.BroadcastEvent(engine.Event{
+			Type: "open_add_modal",
+			Data: map[string]interface{}{
+				"url":           req.URL,
+				"fileName":      req.FileName,
+				"title":         req.Title,
+				"pageUrl":       req.PageURL,
+				"cookies":       req.Cookies,
+				"cookieEntries": req.CookieEntries,
+				"referer":       req.Referer,
+				"userAgent":     req.UserAgent,
+				"headers":       req.Headers,
+				"isVideoStream": true,
+				"protocol":      proto,
+			},
+		})
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"accepted": true,
+			"action":   "video_dialog",
+		})
+		return
+	}
+
 	if !req.ForceStart {
 		if !settings.AutoCaptureExt {
 			writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -653,12 +717,13 @@ func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request
 			s.mgr.BroadcastEvent(engine.Event{
 				Type: "open_add_modal",
 				Data: map[string]interface{}{
-					"url":       req.URL,
-					"fileName":  req.FileName,
-					"cookies":   req.Cookies,
-					"referer":   req.Referer,
-					"userAgent": req.UserAgent,
-					"headers":   req.Headers,
+					"url":           req.URL,
+					"fileName":      req.FileName,
+					"cookies":       req.Cookies,
+					"cookieEntries": req.CookieEntries,
+					"referer":       req.Referer,
+					"userAgent":     req.UserAgent,
+					"headers":       req.Headers,
 				},
 			})
 			writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -670,12 +735,13 @@ func (s *Server) handleExtensionIntercept(w http.ResponseWriter, r *http.Request
 	}
 
 	task, err := s.mgr.AddDownload(r.Context(), engine.AddDownloadRequest{
-		URL:       req.URL,
-		FileName:  req.FileName,
-		Cookies:   req.Cookies,
-		Referer:   req.Referer,
-		UserAgent: req.UserAgent,
-		Headers:   req.Headers,
+		URL:           req.URL,
+		FileName:      req.FileName,
+		Cookies:       req.Cookies,
+		CookieEntries: req.CookieEntries,
+		Referer:       req.Referer,
+		UserAgent:     req.UserAgent,
+		Headers:       req.Headers,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]interface{}{

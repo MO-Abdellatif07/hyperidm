@@ -233,14 +233,32 @@
       </div>
       <div class="modal-body">
         <div class="form-row">
-          <label for="add-url-input">Download URL</label>
+          <label for="add-url-input">Download or Video Stream URL</label>
           <div class="input-with-btn">
-            <input type="url" id="add-url-input" placeholder="https://example.com/archive.zip" autocomplete="off" />
+            <input type="url" id="add-url-input" placeholder="https://... (file, YouTube, Vimeo, TikTok, .m3u8, .mpd)" autocomplete="off" />
             <button id="btn-add-probe" class="btn btn-subtle" type="button">Probe</button>
           </div>
         </div>
 
         <div id="add-probe-status" class="probe-banner hidden"></div>
+
+        <div id="add-video-panel" class="video-probe-card hidden">
+          <div class="video-probe-header">
+            <img id="add-video-thumb" class="video-thumb hidden" alt="Video preview" />
+            <div class="video-meta">
+              <div id="add-video-title" class="video-title">-</div>
+              <div class="video-sub-row">
+                <span id="add-video-proto-badge" class="proto-badge">STREAM</span>
+                <span id="add-video-duration" class="mono"></span>
+                <span id="add-video-uploader"></span>
+              </div>
+            </div>
+          </div>
+          <div class="form-row" style="margin-bottom: 0; margin-top: 8px;">
+            <label for="add-format-select">Quality &amp; Format</label>
+            <select id="add-format-select"></select>
+          </div>
+        </div>
 
         <div class="form-grid-2">
           <div class="form-row">
@@ -694,6 +712,22 @@
             <input type="checkbox" id="opt-win-startup" />
             <span>Launch HyperIDM silently on Windows startup</span>
           </label>
+        </div>
+
+        <div class="toolchain-card">
+          <div class="toolchain-head">
+            <span class="toolchain-title">Universal Video Engine (yt-dlp + FFmpeg)</span>
+            <button id="btn-install-toolchain" class="btn btn-mini" type="button">Install / Update</button>
+          </div>
+          <div class="toolchain-row">
+            <span>Extractor (yt-dlp)</span>
+            <span id="opt-toolchain-ytdlp" class="mono">Checking...</span>
+          </div>
+          <div class="toolchain-row">
+            <span>Media Muxer (FFmpeg)</span>
+            <span id="opt-toolchain-ffmpeg" class="mono">Checking...</span>
+          </div>
+          <div id="opt-toolchain-msg" class="toolchain-msg"></div>
         </div>
       </div>
       <div class="modal-footer">

@@ -132,6 +132,8 @@ func ProbeURL(ctx context.Context, req ProbeRequest, client *http.Client, settin
 	fileName := extractFilename(cd, finalURL, contentType)
 	cat := DetectCategory(fileName, settings.Categories)
 	saveDir := ResolveSaveDir(settings.BaseDownloadDir, cat)
+	proto := ClassifyURLProtocol(finalURL, contentType)
+	isWebPage := strings.Contains(strings.ToLower(contentType), "text/html")
 
 	return &ProbeResult{
 		URL:          parsed.String(),
@@ -143,6 +145,9 @@ func ProbeURL(ctx context.Context, req ProbeRequest, client *http.Client, settin
 		Category:     cat.Name,
 		SaveDir:      saveDir,
 		StatusCode:   statusCode,
+		IsStream:     proto != "http",
+		IsWebPage:    isWebPage,
+		Protocol:     proto,
 	}, nil
 }
 

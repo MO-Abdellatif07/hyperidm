@@ -327,7 +327,7 @@
               <div class="file-cat-badge">${categoryIconSVG(t.category)}</div>
               <div class="file-meta">
                 <div class="file-name" title="${escapeHTML(t.targetPath || t.fileName)}">${escapeHTML(t.fileName)}</div>
-                <div class="file-sub">${escapeHTML(t.error || t.category || "General")}</div>
+                <div class="file-sub">${t.protocol === "hls" ? '<span class="proto-badge hls">HLS</span>' : t.protocol === "ytdlp" ? '<span class="proto-badge">STREAM</span>' : ""}${escapeHTML(t.error || t.category || "General")}</div>
               </div>
             </div>
           </td>
@@ -578,10 +578,20 @@
     $("context-menu").classList.add("hidden");
   }
 
+  function formatDuration(sec) {
+    if (!sec || sec <= 0) return "";
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = Math.floor(sec % 60);
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
   // Modal: Add New Download
   function openAddModal(prefill = {}) {
     $("add-url-input").value = prefill.url || "";
     $("add-filename-input").value = prefill.fileName || "";
+    $("add-filename-input").dataset.autoFilled = prefill.fileName ? "false" : "true";
     $("add-cookies").value = prefill.cookies || "";
     $("add-referer").value = prefill.referer || "";
     $("add-useragent").value = prefill.userAgent || "";
@@ -590,8 +600,13 @@
     $("add-speedlimit-kbps").value = "0";
     $("add-checksum").value = "";
     $("add-probe-status").classList.add("hidden");
+    $("add-video-panel").classList.add("hidden");
+    $("add-format-select").innerHTML = "";
     state.lastProbedURL = "";
     state.lastProbeResult = null;
+    state.lastVideoProbe = null;
+    state.pendingCookieEntries = Array.isArray(prefill.cookieEntries) ? prefill.cookieEntries : [];
+    state.pendingVideoTitle = prefill.title || "";
 
     const defThreads = state.settings.defaultConnections || 8;
     $("add-threads-range").value = defThreads;
@@ -609,7 +624,98 @@
     setTimeout(() => $("add-url-input").focus(), 30);
 
     if (prefill.url) {
-      probeAddURL();
+      if (prefill.isVideoStream) {
+        probeVideoStreamURL(prefill.url);
+      } else {
+        probeAddURL();
+      }
+    }
+  }
+
+  function applySelectedVideoFormat() {
+    const vp = state.lastVideoProbe;
+    if (!vp) return;
+    const sel = $("add-format-select");
+    const chosen = (vp.formats || []).find((f) => f.id === sel.value) || (vp.formats || [])[0];
+    if (!chosen) return;
+
+    const ext = chosen.ext || (chosen.audioOnly ? "mp3" : "mp4");
+    const baseName = ($("add-filename-input").value.trim() || vp.suggestedFileName || "video.mp4").replace(/\.[^.\/\\]+$/, "");
+    $("add-filename-input").value = `${baseName}.${ext}`;
+    $("add-filename-input").dataset.autoFilled = "true";
+
+    const catName = chosen.audioOnly ? "Music" : "Video";
+    const catOpts = Array.from($("add-category-select").options).map((o) => o.value);
+    if (catOpts.includes(catName)) {
+      $("add-category-select").value = catName;
+    }
+    if (state.settings.baseDownloadDir) {
+      const sep = state.settings.baseDownloadDir.includes("\\") ? "\\" : "/";
+      $("add-savedir-input").value = `${state.settings.baseDownloadDir}${sep}${catName}`;
+    }
+  }
+
+  async function probeVideoStreamURL(url) {
+    url = (url || $("add-url-input").value || "").trim();
+    if (!url || !/^https?:\/\//i.test(url)) return;
+
+    const banner = $("add-probe-status");
+    banner.className = "probe-banner";
+    banner.textContent = "Extracting video stream formats & qualities (first run may download yt-dlp)...";
+    banner.classList.remove("hidden");
+    $("add-video-panel").classList.add("hidden");
+
+    try {
+      const vp = await api("/api/video/probe", {
+        method: "POST",
+        body: JSON.stringify({
+          url,
+          title: state.pendingVideoTitle || "",
+          cookies: $("add-cookies").value.trim(),
+          cookieEntries: state.pendingCookieEntries || [],
+          referer: $("add-referer").value.trim(),
+          userAgent: $("add-useragent").value.trim(),
+        }),
+      });
+      state.lastProbedURL = url;
+      state.lastVideoProbe = vp;
+      state.lastProbeResult = null;
+
+      const panel = $("add-video-panel");
+      $("add-video-title").textContent = vp.title || "Video Stream";
+      const badge = $("add-video-proto-badge");
+      badge.textContent = vp.extractor || (vp.protocol === "hls" ? "HLS" : "STREAM");
+      badge.className = `proto-badge ${vp.protocol === "hls" ? "hls" : ""}`;
+      $("add-video-duration").textContent = formatDuration(vp.durationSec);
+      $("add-video-uploader").textContent = vp.uploader || "";
+
+      const thumb = $("add-video-thumb");
+      if (vp.thumbnail) {
+        thumb.src = vp.thumbnail;
+        thumb.classList.remove("hidden");
+      } else {
+        thumb.classList.add("hidden");
+      }
+
+      const sel = $("add-format-select");
+      sel.innerHTML = (vp.formats || [])
+        .map((f) => {
+          const szText = f.sizeApprox > 0 ? ` • ~${formatBytes(f.sizeApprox)}` : "";
+          return `<option value="${escapeHTML(f.id)}">${escapeHTML(f.label + szText)}</option>`;
+        })
+        .join("");
+      sel.onchange = applySelectedVideoFormat;
+
+      $("add-filename-input").value = vp.suggestedFileName || "video.mp4";
+      $("add-filename-input").dataset.autoFilled = "true";
+      applySelectedVideoFormat();
+
+      panel.classList.remove("hidden");
+      banner.textContent = `Video stream ready (${(vp.formats || []).length} formats detected) — choose quality below`;
+    } catch (err) {
+      state.lastVideoProbe = null;
+      banner.className = "probe-banner error";
+      banner.textContent = `Stream detection failed: ${err.message}`;
     }
   }
 
@@ -621,6 +727,8 @@
     banner.className = "probe-banner";
     banner.textContent = "Probing remote server...";
     banner.classList.remove("hidden");
+    $("add-video-panel").classList.add("hidden");
+    state.lastVideoProbe = null;
 
     try {
       const res = await api("/api/probe", {
@@ -628,6 +736,7 @@
         body: JSON.stringify({
           url,
           cookies: $("add-cookies").value.trim(),
+          cookieEntries: state.pendingCookieEntries || [],
           referer: $("add-referer").value.trim(),
           userAgent: $("add-useragent").value.trim(),
           username: $("add-username").value,
@@ -637,6 +746,11 @@
       state.lastProbedURL = url;
       state.lastProbeResult = res;
 
+      if (res.isStream) {
+        await probeVideoStreamURL(url);
+        return;
+      }
+
       if (!$("add-filename-input").value.trim() || $("add-filename-input").dataset.autoFilled === "true") {
         $("add-filename-input").value = res.fileName || "";
         $("add-filename-input").dataset.autoFilled = "true";
@@ -644,12 +758,21 @@
       $("add-category-select").value = res.category || "General";
       $("add-savedir-input").value = res.saveDir || state.settings.baseDownloadDir || "";
 
+      if (res.isWebPage) {
+        banner.innerHTML = `<div class="probe-banner-row"><span>This URL returned an HTML webpage.</span><button id="btn-detect-page-video" class="btn btn-primary btn-mini" type="button">Detect Video Stream</button></div>`;
+        const detBtn = $("btn-detect-page-video");
+        if (detBtn) detBtn.onclick = () => probeVideoStreamURL(url);
+        return;
+      }
+
       const rangeText = res.acceptRanges ? "Multi-connection Resume Supported" : "Single Stream (No Range)";
       banner.textContent = `Ready • Size: ${formatBytes(res.totalSize)} • ${rangeText} • HTTP ${res.statusCode}`;
     } catch (err) {
       state.lastProbeResult = null;
       banner.className = "probe-banner error";
-      banner.textContent = `Probe failed: ${err.message}`;
+      banner.innerHTML = `<div class="probe-banner-row"><span>Probe failed: ${escapeHTML(err.message)}</span><button id="btn-try-video-probe" class="btn btn-subtle btn-mini" type="button">Try Video Extractor</button></div>`;
+      const tvBtn = $("btn-try-video-probe");
+      if (tvBtn) tvBtn.onclick = () => probeVideoStreamURL(url);
     }
   }
 
@@ -670,6 +793,7 @@
       speedLimitBps: Math.max(0, Number($("add-speedlimit-kbps").value || 0)) * 1024,
       startNow,
       cookies: $("add-cookies").value.trim(),
+      cookieEntries: state.pendingCookieEntries || [],
       referer: $("add-referer").value.trim(),
       userAgent: $("add-useragent").value.trim(),
       username: $("add-username").value,
@@ -678,7 +802,16 @@
       checksumAlgo: $("add-checksum-algo").value,
     };
 
-    if (state.lastProbeResult && state.lastProbedURL === url) {
+    if (state.lastVideoProbe && state.lastProbedURL === url) {
+      const vp = state.lastVideoProbe;
+      const chosenId = $("add-format-select").value;
+      const chosenFmt = (vp.formats || []).find((f) => f.id === chosenId);
+      payload.protocol = (chosenFmt && chosenFmt.protocol) || vp.protocol || "ytdlp";
+      payload.formatId = chosenId || "best";
+      payload.videoTitle = vp.title || "";
+      payload.thumbnailUrl = vp.thumbnail || "";
+      payload.durationSec = vp.durationSec || 0;
+    } else if (state.lastProbeResult && state.lastProbedURL === url) {
       payload.knownTotalSize = state.lastProbeResult.totalSize;
       payload.knownAcceptRanges = state.lastProbeResult.acceptRanges;
       payload.knownContentType = state.lastProbeResult.contentType;
@@ -1042,6 +1175,31 @@
       .join("");
   }
 
+  function renderToolchainStatus(tc) {
+    if (!tc) return;
+    $("opt-toolchain-ytdlp").textContent = tc.ytDlpInstalled
+      ? `Installed${tc.ytDlpVersion ? ` (${tc.ytDlpVersion})` : ""}`
+      : "Auto-installs on first video";
+    $("opt-toolchain-ytdlp").style.color = tc.ytDlpInstalled ? "var(--emerald)" : "var(--amber)";
+    $("opt-toolchain-ffmpeg").textContent = tc.ffmpegInstalled
+      ? "Installed"
+      : "Auto-installs when needed";
+    $("opt-toolchain-ffmpeg").style.color = tc.ffmpegInstalled ? "var(--emerald)" : "var(--amber)";
+    $("opt-toolchain-msg").textContent = tc.message || "";
+    const btn = $("btn-install-toolchain");
+    if (btn) {
+      btn.disabled = Boolean(tc.installing);
+      btn.textContent = tc.installing ? "Working..." : "Install / Update";
+    }
+  }
+
+  async function refreshToolchainStatus() {
+    try {
+      const tc = await api("/api/toolchain");
+      renderToolchainStatus(tc);
+    } catch {}
+  }
+
   // Modal: Options
   function openOptionsModal() {
     const s = state.settings;
@@ -1057,6 +1215,7 @@
     $("opt-auto-resume").checked = Boolean(s.autoResumeOnStartup);
     $("opt-win-startup").checked = Boolean(s.launchOnWindowsStartup);
     $("modal-options").classList.remove("hidden");
+    refreshToolchainStatus();
   }
 
   // Event Stream (SSE)
@@ -1104,6 +1263,18 @@
         if (d.url) runSiteGrabber();
       } catch {}
     });
+    es.addEventListener("toolchain_status", (ev) => {
+      try {
+        const tc = JSON.parse(ev.data);
+        renderToolchainStatus(tc);
+        if (tc.message && !$("modal-add").classList.contains("hidden") && tc.installing) {
+          const banner = $("add-probe-status");
+          banner.className = "probe-banner";
+          banner.textContent = tc.message;
+          banner.classList.remove("hidden");
+        }
+      } catch {}
+    });
     es.onerror = () => {
       $("server-status-dot").classList.add("offline");
     };
@@ -1119,6 +1290,15 @@
     $("btn-add-close").onclick = () => $("modal-add").classList.add("hidden");
     $("btn-add-cancel").onclick = () => $("modal-add").classList.add("hidden");
     $("btn-add-probe").onclick = probeAddURL;
+    $("btn-install-toolchain").onclick = async () => {
+      try {
+        await api("/api/toolchain/install", { method: "POST" });
+        showStatusToast("Installing / updating yt-dlp & FFmpeg...");
+        refreshToolchainStatus();
+      } catch (e) {
+        showStatusToast(e.message, true);
+      }
+    };
     $("btn-add-start").onclick = () => submitAddDownload(true);
     $("btn-add-queue").onclick = () => submitAddDownload(false);
     $("add-threads-range").oninput = () => {

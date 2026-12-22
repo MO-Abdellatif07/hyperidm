@@ -41,6 +41,13 @@ type Manager struct {
 	saveMu        sync.Mutex
 	lastSavedAt   time.Time
 	saveScheduled bool
+
+	toolchainMu         sync.Mutex
+	toolchainStateMu    sync.Mutex
+	toolchainInstalling bool
+	toolchainMessage    string
+	cachedYtDlpPath     string
+	cachedYtDlpVer      string
 }
 
 // NewManager initializes the download engine, restoring state.json if present.
@@ -450,7 +457,7 @@ func (m *Manager) Snapshot() StateSnapshot {
 			continue
 		}
 		cp := t.Clone()
-		if cp.Status == StatusDownloading || cp.Status == StatusProbing || cp.Status == StatusVerifying {
+		if cp.Status == StatusDownloading || cp.Status == StatusProbing || cp.Status == StatusVerifying || cp.Status == StatusMerging {
 			activeCount++
 		} else if cp.Status == StatusQueued {
 			queuedCount++
@@ -486,15 +493,83 @@ func (m *Manager) Snapshot() StateSnapshot {
 
 // Probe executes a URL probe using the configured HTTP/proxy client.
 func (m *Manager) Probe(ctx context.Context, req ProbeRequest) (*ProbeResult, error) {
-	return ProbeURL(ctx, req, m.getHTTPClient(), m.getSettingsSnapshot())
+	settings := m.getSettingsSnapshot()
+	if proto := ClassifyURLProtocol(req.URL, ""); proto != "http" {
+		fn := SanitizeWindowsFilename(extractFilename("", req.URL, ""))
+		if proto == "hls" || proto == "ytdlp" {
+			stem := strings.TrimSuffix(fn, filepath.Ext(fn))
+			if stem == "" || stem == "download" {
+				stem = "video"
+			}
+			fn = SanitizeWindowsFilename(stem + ".mp4")
+		}
+		cat := DetectCategory(fn, settings.Categories)
+		return &ProbeResult{
+			URL:          strings.TrimSpace(req.URL),
+			FinalURL:     strings.TrimSpace(req.URL),
+			FileName:     fn,
+			TotalSize:    -1,
+			AcceptRanges: true,
+			Category:     cat.Name,
+			SaveDir:      ResolveSaveDir(settings.BaseDownloadDir, cat),
+			StatusCode:   200,
+			IsStream:     true,
+			Protocol:     proto,
+		}, nil
+	}
+	return ProbeURL(ctx, req, m.getHTTPClient(), settings)
 }
 
 // AddDownload probes (if needed), persists, and either starts or queues a download task.
 func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*DownloadTask, error) {
 	settings := m.getSettingsSnapshot()
 
+	protocol := strings.TrimSpace(strings.ToLower(req.Protocol))
+	if protocol == "" {
+		protocol = ClassifyURLProtocol(req.URL, req.KnownContentType)
+	}
+
 	var probeRes *ProbeResult
-	if req.KnownTotalSize != nil && req.KnownAcceptRanges != nil && req.FileName != "" {
+	if protocol == "hls" || protocol == "ytdlp" {
+		fn := strings.TrimSpace(req.FileName)
+		if fn == "" && strings.TrimSpace(req.VideoTitle) != "" {
+			ext := ".mp4"
+			if req.FormatID == "audio-mp3" {
+				ext = ".mp3"
+			} else if req.FormatID == "audio-m4a" {
+				ext = ".m4a"
+			}
+			fn = SanitizeWindowsFilename(req.VideoTitle + ext)
+		}
+		if fn == "" {
+			ext := ".mp4"
+			if req.FormatID == "audio-mp3" {
+				ext = ".mp3"
+			} else if req.FormatID == "audio-m4a" {
+				ext = ".m4a"
+			}
+			base := extractFilename("", req.URL, "")
+			stem := strings.TrimSuffix(base, filepath.Ext(base))
+			if stem == "" || stem == "download" || stem == "watch" || stem == "index" || stem == "master" {
+				stem = "video"
+			}
+			fn = SanitizeWindowsFilename(stem + ext)
+		}
+		tot := int64(-1)
+		if req.KnownTotalSize != nil {
+			tot = *req.KnownTotalSize
+		}
+		probeRes = &ProbeResult{
+			URL:          req.URL,
+			FinalURL:     req.URL,
+			FileName:     SanitizeWindowsFilename(fn),
+			TotalSize:    tot,
+			AcceptRanges: true,
+			ContentType:  req.KnownContentType,
+			IsStream:     true,
+			Protocol:     protocol,
+		}
+	} else if req.KnownTotalSize != nil && req.KnownAcceptRanges != nil && req.FileName != "" {
 		probeRes = &ProbeResult{
 			URL:          req.URL,
 			FinalURL:     req.KnownFinalURL,
@@ -502,6 +577,7 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 			TotalSize:    *req.KnownTotalSize,
 			AcceptRanges: *req.KnownAcceptRanges,
 			ContentType:  req.KnownContentType,
+			Protocol:     protocol,
 		}
 		if probeRes.FinalURL == "" {
 			probeRes.FinalURL = req.URL
@@ -522,6 +598,9 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 			return nil, err
 		}
 		probeRes = res
+		if res.Protocol != "" {
+			protocol = res.Protocol
+		}
 	}
 
 	fileName := probeRes.FileName
@@ -582,6 +661,11 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 		Category:         catRule.Name,
 		QueueID:          queueID,
 		Status:           status,
+		Protocol:         protocol,
+		FormatID:         strings.TrimSpace(req.FormatID),
+		VideoTitle:       strings.TrimSpace(req.VideoTitle),
+		ThumbnailURL:     strings.TrimSpace(req.ThumbnailURL),
+		DurationSec:      req.DurationSec,
 		TotalSize:        probeRes.TotalSize,
 		Downloaded:       0,
 		ETASeconds:       -1,
@@ -590,6 +674,7 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 		SpeedLimitBPS:    req.SpeedLimitBPS,
 		Headers:          req.Headers,
 		Cookies:          req.Cookies,
+		CookieEntries:    req.CookieEntries,
 		Referer:          req.Referer,
 		UserAgent:        req.UserAgent,
 		Username:         req.Username,
@@ -602,7 +687,7 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 		CreatedAt:        time.Now(),
 		limiter:          NewLimiter(req.SpeedLimitBPS),
 	}
-	task.AddLog("info", fmt.Sprintf("Added download %s (%d bytes, range=%v, threads=%d)", finalName, probeRes.TotalSize, probeRes.AcceptRanges, maxConns))
+	task.AddLog("info", fmt.Sprintf("Added %s download %s (%d bytes, range=%v, threads=%d)", protocol, finalName, probeRes.TotalSize, probeRes.AcceptRanges, maxConns))
 
 	m.mu.Lock()
 	if _, ok := m.queues[queueID]; !ok {
@@ -930,6 +1015,7 @@ func (m *Manager) DeleteTask(id string, deleteFile bool) error {
 
 	if targetPath != "" {
 		_ = os.Remove(targetPath + ".part")
+		_ = os.RemoveAll(targetPath + ".hls")
 		if deleteFile {
 			_ = os.Remove(targetPath)
 		}

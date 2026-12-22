@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "HyperIDM Integration",
-  "version": "1.0.0",
-  "description": "Intercepts browser downloads, forwards authenticated cookies to HyperIDM, detects page media streams, and adds Site Grabber context menus.",
+  "version": "1.1.0",
+  "description": "Captures downloads and streaming videos (YouTube, HLS .m3u8, DASH .mpd, MP4, audio) across websites with session cookies, quality picker, and link grabbing.",
   "permissions": [
     "downloads",
     "contextMenus",
