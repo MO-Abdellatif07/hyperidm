@@ -86,6 +86,9 @@ func NewManager(configDir string) (*Manager, error) {
 		if st.Settings.BaseDownloadDir != "" {
 			m.settings = st.Settings
 		}
+		if st.Version < 2 {
+			m.settings.CloseToTray = true
+		}
 		if len(m.settings.Categories) == 0 {
 			m.settings.Categories = DefaultCategories()
 		}
@@ -430,7 +433,7 @@ func (m *Manager) saveStateImmediate() {
 		}
 	}
 	st := &PersistedState{
-		Version:  1,
+		Version:  2,
 		Tasks:    tasks,
 		Queues:   queues,
 		Settings: m.settings,

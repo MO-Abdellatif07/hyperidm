@@ -5,11 +5,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -35,16 +38,61 @@ var (
 	procGlobalSize             = kernel32.NewProc("GlobalSize")
 	procRtlMoveMemory          = kernel32.NewProc("RtlMoveMemory")
 
-	winMu   sync.Mutex
-	mainWin webview2.WebView
+	winMu                   sync.Mutex
+	mainWin                 webview2.WebView
+	activeTray              *winTray
+	activeMgr               *engine.Manager
+	baseUIURL               string
+	origMainWndProc         uintptr
+	mainWndSubclassOnce     sync.Once
+	mainWndSubclassCallback uintptr
+	forceClosing            atomic.Bool
+	mainWinHidden           atomic.Bool
 )
 
 const (
 	cfUnicodeText = 13
+	swHide        = 0
+	swShow        = 5
 	swRestore     = 9
+	gwlpWndProc   = ^uintptr(3) // -4 (GWLP_WNDPROC)
 )
 
-func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser bool, shutdownCh <-chan struct{}, triggerShutdown func()) {
+func shouldCloseToTray() bool {
+	winMu.Lock()
+	mgr := activeMgr
+	winMu.Unlock()
+	if mgr == nil {
+		return false
+	}
+	return mgr.Snapshot().Settings.CloseToTray
+}
+
+func mainWindowSubclassProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	if msg == wmClose && !forceClosing.Load() && shouldCloseToTray() {
+		_, _, _ = procShowWindow.Call(hwnd, swHide)
+		mainWinHidden.Store(true)
+		winMu.Lock()
+		tray := activeTray
+		winMu.Unlock()
+		if tray != nil {
+			tray.ShowMinimizedBalloonOnce()
+		}
+		return 0
+	}
+
+	winMu.Lock()
+	orig := origMainWndProc
+	winMu.Unlock()
+	if orig != 0 {
+		ret, _, _ := procCallWindowProcW.Call(orig, hwnd, msg, wParam, lParam)
+		return ret
+	}
+	ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+	return ret
+}
+
+func runPlatformUI(ctx context.Context, mgr *engine.Manager, uiURL string, headless bool, openBrowser bool, minimized bool, shutdownCh <-chan struct{}, triggerShutdown func()) {
 	if headless {
 		select {
 		case <-ctx.Done():
@@ -53,8 +101,36 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 		return
 	}
 
+	baseURL := strings.SplitN(uiURL, "?", 2)[0]
+	winMu.Lock()
+	activeMgr = mgr
+	baseUIURL = baseURL
+	winMu.Unlock()
+	defer func() {
+		winMu.Lock()
+		activeMgr = nil
+		activeTray = nil
+		winMu.Unlock()
+	}()
+
+	tray := startWinTray(
+		mgr,
+		func() { activateWindowPlatform("") },
+		func() {
+			activateWindowPlatform("")
+			mgr.BroadcastEvent(engine.Event{Type: "open_add_modal", Data: map[string]string{}})
+		},
+		triggerShutdown,
+	)
+	winMu.Lock()
+	activeTray = tray
+	winMu.Unlock()
+	defer tray.Stop()
+
 	if openBrowser {
-		_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", uiURL).Start()
+		if !minimized {
+			_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", uiURL).Start()
+		}
 		select {
 		case <-ctx.Done():
 		case <-shutdownCh:
@@ -72,6 +148,9 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 		_ = os.MkdirAll(dataPath, 0755)
 	}
 
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
@@ -85,19 +164,54 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 	})
 
 	if w != nil {
-		winMu.Lock()
-		mainWin = w
-		winMu.Unlock()
+		forceClosing.Store(false)
+		mainWinHidden.Store(false)
+
+		hwnd := uintptr(w.Window())
+		var smallIcon, bigIcon uintptr
+		var smallOwned, bigOwned bool
+		if hwnd != 0 {
+			smallIcon, smallOwned = loadEmbeddedHICON(trayIcon32PNG, 32)
+			if smallIcon != 0 {
+				_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
+			}
+			bigIcon, bigOwned = loadEmbeddedHICON(trayIcon48PNG, 48)
+			if bigIcon != 0 {
+				_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
+			}
+
+			mainWndSubclassOnce.Do(func() {
+				mainWndSubclassCallback = windows.NewCallback(mainWindowSubclassProc)
+			})
+			prev, _, _ := procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, mainWndSubclassCallback)
+			winMu.Lock()
+			origMainWndProc = prev
+			mainWin = w
+			winMu.Unlock()
+		} else {
+			winMu.Lock()
+			mainWin = w
+			winMu.Unlock()
+		}
 
 		w.SetSize(940, 600, webview2.HintMin)
 		w.Navigate(uiURL)
+
+		if minimized && hwnd != 0 {
+			_, _, _ = procShowWindow.Call(hwnd, swHide)
+			mainWinHidden.Store(true)
+		}
 
 		go func() {
 			select {
 			case <-ctx.Done():
 			case <-shutdownCh:
 			}
+			forceClosing.Store(true)
 			w.Dispatch(func() {
+				if h := uintptr(w.Window()); h != 0 {
+					_, _, _ = procDestroyWindow.Call(h)
+				}
 				w.Terminate()
 			})
 		}()
@@ -106,33 +220,45 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 
 		winMu.Lock()
 		mainWin = nil
+		origMainWndProc = 0
 		winMu.Unlock()
+
+		if smallOwned && smallIcon != 0 {
+			_, _, _ = procDestroyIcon.Call(smallIcon)
+		}
+		if bigOwned && bigIcon != 0 {
+			_, _, _ = procDestroyIcon.Call(bigIcon)
+		}
 		triggerShutdown()
 		return
 	}
 
 	// Fallback: launch Edge / Chrome in chromeless --app mode if WebView2 runtime is absent
-	if browserExe := findChromiumAppBrowser(); browserExe != "" {
-		cmd := exec.Command(browserExe, "--app="+uiURL)
-		if err := cmd.Start(); err == nil {
+	if !minimized {
+		if cmd := launchFallbackWindow(uiURL); cmd != nil {
 			go func() {
 				_ = cmd.Wait()
-				triggerShutdown()
+				if !shouldCloseToTray() {
+					triggerShutdown()
+				}
 			}()
-			select {
-			case <-ctx.Done():
-			case <-shutdownCh:
-			}
-			return
 		}
 	}
-
-	// Final fallback: open in default browser
-	_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", uiURL).Start()
 	select {
 	case <-ctx.Done():
 	case <-shutdownCh:
 	}
+}
+
+func launchFallbackWindow(targetURL string) *exec.Cmd {
+	if browserExe := findChromiumAppBrowser(); browserExe != "" {
+		cmd := exec.Command(browserExe, "--app="+targetURL)
+		if err := cmd.Start(); err == nil {
+			return cmd
+		}
+	}
+	_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", targetURL).Start()
+	return nil
 }
 
 func findChromiumAppBrowser() string {
@@ -158,7 +284,33 @@ func findChromiumAppBrowser() string {
 	return ""
 }
 
-func activateWindowPlatform(_ string) {
+func activateWindowPlatform(targetURL string) {
+	winMu.Lock()
+	w := mainWin
+	base := baseUIURL
+	winMu.Unlock()
+	if w != nil {
+		w.Dispatch(func() {
+			mainWinHidden.Store(false)
+			hwnd := uintptr(w.Window())
+			if hwnd != 0 {
+				_, _, _ = procShowWindow.Call(hwnd, swShow)
+				_, _, _ = procShowWindow.Call(hwnd, swRestore)
+				_, _, _ = procSetForegroundWindow.Call(hwnd)
+			}
+		})
+		return
+	}
+	if base != "" {
+		openURL := base
+		if strings.TrimSpace(targetURL) != "" {
+			openURL += "/?add=" + url.QueryEscape(targetURL)
+		}
+		_ = launchFallbackWindow(openURL)
+	}
+}
+
+func hideWindowPlatform() {
 	winMu.Lock()
 	w := mainWin
 	winMu.Unlock()
@@ -168,8 +320,8 @@ func activateWindowPlatform(_ string) {
 	w.Dispatch(func() {
 		hwnd := uintptr(w.Window())
 		if hwnd != 0 {
-			_, _, _ = procShowWindow.Call(hwnd, swRestore)
-			_, _, _ = procSetForegroundWindow.Call(hwnd)
+			_, _, _ = procShowWindow.Call(hwnd, swHide)
+			mainWinHidden.Store(true)
 		}
 	})
 }
@@ -279,5 +431,5 @@ func syncAutoStartPlatform(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	return k.SetStringValue("HyperIDM", fmt.Sprintf(`"%s" --headless`, exe))
+	return k.SetStringValue("HyperIDM", fmt.Sprintf(`"%s" --minimized`, exe))
 }

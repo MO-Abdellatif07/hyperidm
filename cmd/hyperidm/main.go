@@ -27,11 +27,13 @@ func main() {
 		port        int
 		headless    bool
 		openBrowser bool
+		minimized   bool
 		dataDir     string
 	)
 	flag.IntVar(&port, "port", 16888, "HTTP listen port on 127.0.0.1")
 	flag.BoolVar(&headless, "headless", false, "Run engine without opening a desktop window")
 	flag.BoolVar(&openBrowser, "open-browser", false, "Open UI in the default web browser")
+	flag.BoolVar(&minimized, "minimized", false, "Start silently minimized to the system tray (Windows)")
 	flag.StringVar(&dataDir, "data-dir", "", "Override HyperIDM config/state directory")
 	flag.Parse()
 
@@ -84,6 +86,7 @@ func main() {
 		OpenFolder:        openFolderPlatform,
 		OpenFile:          openFilePlatform,
 		ActivateWindow:    func(u string) { activateWindowPlatform(u) },
+		HideWindow:        hideWindowPlatform,
 		OnSettingsChanged: func(s engine.Settings) { _ = syncAutoStartPlatform(s.LaunchOnWindowsStartup) },
 		RequestShutdown:   triggerShutdown,
 	}
@@ -102,7 +105,7 @@ func main() {
 		uiURL += "/?add=" + url.QueryEscape(positionalURL)
 	}
 
-	runPlatformUI(appCtx, uiURL, headless, openBrowser, shutdownCh, triggerShutdown)
+	runPlatformUI(appCtx, mgr, uiURL, headless, openBrowser, minimized, shutdownCh, triggerShutdown)
 
 	// Clean shutdown: flush and close all .part file handles and save state.json
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

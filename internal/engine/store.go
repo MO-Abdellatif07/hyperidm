@@ -27,6 +27,7 @@ func DefaultSettings(configDir string) Settings {
 		MonitoredExtensions:       DefaultMonitoredExtensions(),
 		AutoResumeOnStartup:       false,
 		LaunchOnWindowsStartup:    false,
+		CloseToTray:               true,
 		Theme:                     "dark",
 		Port:                      16888,
 		Categories:                DefaultCategories(),

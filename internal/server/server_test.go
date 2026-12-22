@@ -161,3 +161,74 @@ func TestExtensionInterceptAndRESTAPI(t *testing.T) {
 		t.Fatalf("expected target file %s to be deleted", completed.TargetPath)
 	}
 }
+
+func TestCloseToTraySettingAndWindowHooks(t *testing.T) {
+	cfgDir := filepath.Join(t.TempDir(), "cfg")
+	mgr, err := engine.NewManager(cfgDir)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	if !mgr.Snapshot().Settings.CloseToTray {
+		t.Fatalf("expected fresh Manager to default CloseToTray=true")
+	}
+
+	var hideCalls atomic.Int32
+	var activateURL atomic.Value
+	activateURL.Store("")
+
+	apiSrv := NewServer(mgr, ui.StaticFS(), PlatformHooks{
+		HideWindow: func() {
+			hideCalls.Add(1)
+		},
+		ActivateWindow: func(u string) {
+			activateURL.Store(u)
+		},
+	}, "127.0.0.1:0")
+	ts := httptest.NewServer(apiSrv.Handler())
+	defer ts.Close()
+
+	// Disable CloseToTray via PUT /api/settings
+	s := mgr.Snapshot().Settings
+	s.CloseToTray = false
+	body, _ := json.Marshal(s)
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/settings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/settings failed: err=%v resp=%+v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	// Verify window hide and activate hooks
+	hideResp, err := http.Post(ts.URL+"/api/window/hide", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil || hideResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/window/hide failed: err=%v resp=%+v", err, hideResp)
+	}
+	_ = hideResp.Body.Close()
+	if hideCalls.Load() != 1 {
+		t.Fatalf("expected HideWindow called once, got %d", hideCalls.Load())
+	}
+
+	actResp, err := http.Post(ts.URL+"/api/window/activate", "application/json", bytes.NewReader([]byte(`{"url":"https://example.com/file.zip"}`)))
+	if err != nil || actResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/window/activate failed: err=%v resp=%+v", err, actResp)
+	}
+	_ = actResp.Body.Close()
+	if got := activateURL.Load().(string); got != "https://example.com/file.zip" {
+		t.Fatalf("expected ActivateWindow URL https://example.com/file.zip, got %q", got)
+	}
+
+	// Shut down and reload from disk; CloseToTray=false must persist under state v2
+	mgr.Shutdown()
+
+	mgr2, err := engine.NewManager(cfgDir)
+	if err != nil {
+		t.Fatalf("reload NewManager: %v", err)
+	}
+	defer mgr2.Shutdown()
+
+	if mgr2.Snapshot().Settings.CloseToTray {
+		t.Fatalf("expected CloseToTray=false to persist across restart")
+	}
+}

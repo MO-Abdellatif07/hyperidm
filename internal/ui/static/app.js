@@ -1213,6 +1213,7 @@
     $("opt-ext-capture").checked = Boolean(s.autoCaptureExt);
     $("opt-ext-dialog").checked = Boolean(s.autoShowDialogOnIntercept);
     $("opt-auto-resume").checked = Boolean(s.autoResumeOnStartup);
+    $("opt-close-to-tray").checked = s.closeToTray !== false;
     $("opt-win-startup").checked = Boolean(s.launchOnWindowsStartup);
     $("modal-options").classList.remove("hidden");
     refreshToolchainStatus();
@@ -1448,6 +1449,7 @@
         autoCaptureExt: $("opt-ext-capture").checked,
         autoShowDialogOnIntercept: $("opt-ext-dialog").checked,
         autoResumeOnStartup: $("opt-auto-resume").checked,
+        closeToTray: $("opt-close-to-tray").checked,
         launchOnWindowsStartup: $("opt-win-startup").checked,
       };
       try {

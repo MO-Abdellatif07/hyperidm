@@ -12,7 +12,7 @@ import (
 	"hyperidm/internal/engine"
 )
 
-func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser bool, shutdownCh <-chan struct{}, _ func()) {
+func runPlatformUI(ctx context.Context, _ *engine.Manager, uiURL string, headless bool, openBrowser bool, _ bool, shutdownCh <-chan struct{}, _ func()) {
 	if !headless && openBrowser {
 		_ = openURLPlatform(uiURL)
 	}
@@ -23,6 +23,8 @@ func runPlatformUI(ctx context.Context, uiURL string, headless bool, openBrowser
 }
 
 func activateWindowPlatform(_ string) {}
+
+func hideWindowPlatform() {}
 
 func openURLPlatform(u string) error {
 	if runtime.GOOS == "darwin" {

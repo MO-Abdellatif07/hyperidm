@@ -144,6 +144,7 @@ type Settings struct {
 	MonitoredExtensions       []string       `json:"monitoredExtensions"`
 	AutoResumeOnStartup       bool           `json:"autoResumeOnStartup"`
 	LaunchOnWindowsStartup    bool           `json:"launchOnWindowsStartup"`
+	CloseToTray               bool           `json:"closeToTray"`
 	Theme                     string         `json:"theme"` // "dark" | "light"
 	Port                      int            `json:"port"`
 	Categories                []CategoryRule `json:"categories,omitempty"`

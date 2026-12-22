@@ -1,3 +1,3 @@
 @echo off
-start "" "%~dp0HyperIDM.exe" --headless
-echo HyperIDM background engine started on http://127.0.0.1:16888
+start "" "%~dp0HyperIDM.exe" --minimized
+echo HyperIDM started silently in the system tray (http://127.0.0.1:16888)

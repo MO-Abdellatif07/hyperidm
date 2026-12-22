@@ -17,6 +17,7 @@ type PlatformHooks struct {
 	OpenFolder        func(targetPath string) error
 	OpenFile          func(targetPath string) error
 	ActivateWindow    func(url string)
+	HideWindow        func()
 	OnSettingsChanged func(s engine.Settings)
 	RequestShutdown   func()
 }
@@ -128,6 +129,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("POST /api/ext/intercept", s.handleExtensionIntercept)
 	s.mux.HandleFunc("POST /api/window/activate", s.handleActivateWindow)
+	s.mux.HandleFunc("POST /api/window/hide", s.handleHideWindow)
 	s.mux.HandleFunc("POST /api/app/shutdown", s.handleShutdown)
 
 	if s.uiFS != nil {
@@ -776,6 +778,13 @@ func (s *Server) handleActivateWindow(w http.ResponseWriter, r *http.Request) {
 				"url": req.URL,
 			},
 		})
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleHideWindow(w http.ResponseWriter, r *http.Request) {
+	if s.hooks.HideWindow != nil {
+		s.hooks.HideWindow()
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
