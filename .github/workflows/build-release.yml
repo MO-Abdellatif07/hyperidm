@@ -8,8 +8,74 @@ on:
     branches: [main]
 
 jobs:
-  build-and-test:
+  test-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go from go.mod
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet code (Linux & Windows cross-target)
+        if: runner.os == 'Linux'
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+
+      - name: Vet code (Windows native)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: go vet ./...
+
+      - name: Run race-enabled tests (Linux)
+        if: runner.os == 'Linux'
+        run: go test -v -race ./...
+
+      - name: Run race-enabled tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+          if (-not $gcc) {
+            foreach ($dir in @("C:\ProgramData\mingw64\mingw64\bin", "C:\msys64\mingw64\bin", "C:\Strawberry\c\bin")) {
+              if (Test-Path (Join-Path $dir "gcc.exe")) {
+                $env:PATH = "$dir;$env:PATH"
+                break
+              }
+            }
+          }
+          $env:CGO_ENABLED = "1"
+          go test -v -race ./...
+
+      - name: Build and smoke-test Linux headless binary
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o dist/hyperidm-linux-amd64 ./cmd/hyperidm
+          bash scripts/smoke-test-linux.sh dist/hyperidm-linux-amd64
+
+      - name: Build and smoke-test Windows headless binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          go build -ldflags="-H=windowsgui -s -w" -o dist\HyperIDM.exe .\cmd\hyperidm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -File scripts/smoke-test-windows.ps1 -BinaryPath dist\HyperIDM.exe
+
+  build-artifacts:
     runs-on: ubuntu-latest
+    needs: [test-matrix]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,14 +96,6 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "Building HyperIDM version ${VER}"
 
-      - name: Vet Linux and Windows targets
-        run: |
-          go vet ./...
-          GOOS=windows GOARCH=amd64 go vet ./...
-
-      - name: Run race-enabled tests
-        run: go test -v -race ./...
-
       - name: Build Windows, Linux, and Portable packages
         run: make VERSION="${{ steps.version.outputs.version }}" build-windows build-linux package
 
@@ -49,6 +107,7 @@ jobs:
 
   build-windows-installer:
     runs-on: windows-latest
+    needs: [test-matrix]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -119,7 +178,7 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: [build-and-test, build-windows-installer]
+    needs: [build-artifacts, build-windows-installer]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write

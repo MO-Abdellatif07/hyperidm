@@ -92,7 +92,7 @@ func main() {
 
 	srv := server.NewServer(mgr, ui.StaticFS(), hooks, listenAddr)
 	go func() {
-		if err := (&http.Server{Handler: srv.Handler()}).Serve(ln); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("HTTP server error: %v", err)
 		}
 	}()

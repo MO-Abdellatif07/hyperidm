@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -60,6 +61,11 @@ func (s *Server) Handler() http.Handler {
 // ListenAndServe starts serving until Shutdown or error.
 func (s *Server) ListenAndServe() error {
 	return s.srv.ListenAndServe()
+}
+
+// Serve accepts incoming connections on ln until Shutdown or error.
+func (s *Server) Serve(ln net.Listener) error {
+	return s.srv.Serve(ln)
 }
 
 // Shutdown gracefully closes the HTTP server.
