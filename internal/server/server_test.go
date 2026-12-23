@@ -320,11 +320,14 @@ func TestPlaylistDownloadsEndpoint(t *testing.T) {
 	defer ts.Close()
 
 	body, _ := json.Marshal(map[string]interface{}{
-		"playlistTitle": "Album: Live Sessions",
-		"formatId":      "audio-mp3",
-		"createSubdir":  true,
-		"prefixIndex":   true,
-		"startQueue":    false,
+		"playlistTitle":  "Album: Live Sessions",
+		"formatId":       "audio-mp3",
+		"createSubdir":   true,
+		"prefixIndex":    true,
+		"startQueue":     false,
+		"subtitleLang":   "en",
+		"embedSubtitles": true,
+		"autoSubtitles":  true,
 		"items": []map[string]interface{}{
 			{"index": 1, "url": "https://www.youtube.com/watch?v=1", "title": "Episode One", "durationSec": 120},
 			{"index": 2, "url": "https://www.youtube.com/watch?v=2", "title": "Episode Two", "durationSec": 180},
@@ -359,6 +362,9 @@ func TestPlaylistDownloadsEndpoint(t *testing.T) {
 	}
 	if out.Added[0].FormatID != "audio-mp3" || out.Added[0].Category != "Music" {
 		t.Fatalf("unexpected format/category: %s / %s", out.Added[0].FormatID, out.Added[0].Category)
+	}
+	if out.Added[0].SubtitleLang != "en" || !out.Added[0].EmbedSubtitles || !out.Added[0].AutoSubtitles {
+		t.Fatalf("expected subtitle options preserved on playlist tasks, got %+v", out.Added[0])
 	}
 	if !strings.Contains(out.SaveDir, "Music") || !strings.Contains(out.SaveDir, "Album_ Live Sessions") {
 		t.Fatalf("expected sanitized Music playlist subdir, got %q", out.SaveDir)

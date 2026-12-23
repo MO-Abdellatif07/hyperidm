@@ -259,6 +259,20 @@
             <label for="add-format-select">Quality &amp; Format</label>
             <select id="add-format-select"></select>
           </div>
+          <div id="add-subtitles-row" class="form-grid-2 hidden" style="margin-top: 8px; align-items: end;">
+            <div class="form-row" style="margin-bottom: 0;">
+              <label for="add-subtitle-select">Subtitles / Captions</label>
+              <select id="add-subtitle-select">
+                <option value="">None</option>
+              </select>
+            </div>
+            <div class="form-row" style="margin-bottom: 6px;">
+              <label class="checkbox-inline" for="add-embed-subs">
+                <input type="checkbox" id="add-embed-subs" checked />
+                <span>Embed subtitles into video</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div id="add-playlist-panel" class="video-probe-card playlist-panel hidden">
@@ -275,6 +289,23 @@
           <div class="playlist-controls">
             <select id="add-playlist-format-select" aria-label="Shared quality preset"></select>
             <input type="search" id="add-playlist-filter" placeholder="Filter episodes..." aria-label="Filter playlist episodes" />
+          </div>
+          <div class="playlist-sub-row">
+            <label for="add-playlist-subtitle-select">Subtitles:</label>
+            <select id="add-playlist-subtitle-select" aria-label="Playlist subtitles">
+              <option value="">None</option>
+              <option value="en">English (en)</option>
+              <option value="ar">Arabic (ar)</option>
+              <option value="es">Spanish (es)</option>
+              <option value="fr">French (fr)</option>
+              <option value="de">German (de)</option>
+              <option value="ja">Japanese (ja)</option>
+              <option value="all">All available (all)</option>
+            </select>
+            <label class="checkbox-inline" for="add-playlist-embed-subs">
+              <input type="checkbox" id="add-playlist-embed-subs" checked />
+              <span>Embed subtitles</span>
+            </label>
           </div>
           <div class="playlist-toolbar">
             <div class="playlist-toolbar-left">

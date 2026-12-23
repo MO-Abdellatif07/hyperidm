@@ -21,22 +21,132 @@ type ytDlpThumbnail struct {
 	URL string `json:"url"`
 }
 
+type ytDlpSubTrack struct {
+	Name string `json:"name"`
+	Ext  string `json:"ext"`
+}
+
 type ytDlpJSON struct {
-	Type          string           `json:"_type"`
-	ID            string           `json:"id"`
-	URL           string           `json:"url"`
-	WebpageURL    string           `json:"webpage_url"`
-	OriginalURL   string           `json:"original_url"`
-	Title         string           `json:"title"`
-	Uploader      string           `json:"uploader"`
-	Channel       string           `json:"channel"`
-	Duration      float64          `json:"duration"`
-	Thumbnail     string           `json:"thumbnail"`
-	Thumbnails    []ytDlpThumbnail `json:"thumbnails"`
-	ExtractorKey  string           `json:"extractor_key"`
-	PlaylistIndex int              `json:"playlist_index"`
-	Formats       []ytDlpFormat    `json:"formats"`
-	Entries       []ytDlpJSON      `json:"entries"`
+	Type              string                     `json:"_type"`
+	ID                string                     `json:"id"`
+	URL               string                     `json:"url"`
+	WebpageURL        string                     `json:"webpage_url"`
+	OriginalURL       string                     `json:"original_url"`
+	Title             string                     `json:"title"`
+	Uploader          string                     `json:"uploader"`
+	Channel           string                     `json:"channel"`
+	Duration          float64                    `json:"duration"`
+	Thumbnail         string                     `json:"thumbnail"`
+	Thumbnails        []ytDlpThumbnail           `json:"thumbnails"`
+	ExtractorKey      string                     `json:"extractor_key"`
+	PlaylistIndex     int                        `json:"playlist_index"`
+	Formats           []ytDlpFormat              `json:"formats"`
+	Subtitles         map[string][]ytDlpSubTrack `json:"subtitles"`
+	AutomaticCaptions map[string][]ytDlpSubTrack `json:"automatic_captions"`
+	Entries           []ytDlpJSON                `json:"entries"`
+}
+
+func sanitizeSubtitleLang(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '-' || r == ',' || r == '.' || r == '*' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func formatSubtitleLabel(code string, tracks []ytDlpSubTrack, auto bool) string {
+	name := ""
+	for _, tr := range tracks {
+		if n := strings.TrimSpace(tr.Name); n != "" {
+			name = n
+			break
+		}
+	}
+	var base string
+	if name != "" {
+		base = fmt.Sprintf("%s (%s)", name, code)
+	} else {
+		base = strings.ToUpper(code)
+	}
+	if auto {
+		return base + " (Auto)"
+	}
+	return base
+}
+
+func buildSubtitleOptions(manual, auto map[string][]ytDlpSubTrack) []SubtitleOption {
+	var out []SubtitleOption
+	seen := make(map[string]bool)
+
+	var manualCodes []string
+	for code := range manual {
+		c := strings.TrimSpace(code)
+		if c == "" {
+			continue
+		}
+		manualCodes = append(manualCodes, c)
+	}
+	sort.Slice(manualCodes, func(i, j int) bool {
+		if manualCodes[i] == "en" {
+			return true
+		}
+		if manualCodes[j] == "en" {
+			return false
+		}
+		return manualCodes[i] < manualCodes[j]
+	})
+	for _, code := range manualCodes {
+		seen[code] = true
+		out = append(out, SubtitleOption{
+			Lang:  code,
+			Label: formatSubtitleLabel(code, manual[code], false),
+			Auto:  false,
+		})
+	}
+
+	priority := []string{"en", "ar", "es", "fr", "de", "ja", "ko", "zh", "pt", "ru", "it", "tr", "hi"}
+	prioRank := make(map[string]int, len(priority))
+	for i, p := range priority {
+		prioRank[p] = i + 1
+	}
+
+	var autoCodes []string
+	for code := range auto {
+		c := strings.TrimSpace(code)
+		if c == "" || seen[c] {
+			continue
+		}
+		autoCodes = append(autoCodes, c)
+	}
+	sort.Slice(autoCodes, func(i, j int) bool {
+		ri := prioRank[autoCodes[i]]
+		rj := prioRank[autoCodes[j]]
+		if ri != 0 || rj != 0 {
+			if ri == 0 {
+				return false
+			}
+			if rj == 0 {
+				return true
+			}
+			return ri < rj
+		}
+		return autoCodes[i] < autoCodes[j]
+	})
+	const maxAuto = 20
+	for i, code := range autoCodes {
+		if i >= maxAuto {
+			break
+		}
+		out = append(out, SubtitleOption{
+			Lang:  code,
+			Label: formatSubtitleLabel(code, auto[code], true),
+			Auto:  true,
+		})
+	}
+	return out
 }
 
 type ytDlpFormat struct {
@@ -232,6 +342,39 @@ func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (
 		// Fall back to yt-dlp if native HLS fetch failed
 	}
 
+	// Fast native pure-Go probe for VOD non-DRM MPEG-DASH manifests
+	if proto == "dash" {
+		if dashInfo, err := ProbeDASH(ctx, rawURL, ProbeRequest{
+			URL:       rawURL,
+			Headers:   req.Headers,
+			Cookies:   req.Cookies,
+			Referer:   req.Referer,
+			UserAgent: req.UserAgent,
+		}, m.getHTTPClient(), settings); err == nil && !dashInfo.IsLive && !dashInfo.HasDRM && len(dashInfo.Formats) > 0 {
+			title := strings.TrimSpace(req.Title)
+			suggested := dashInfo.SuggestedName
+			if title != "" {
+				suggested = SanitizeWindowsFilename(title + ".mp4")
+			} else {
+				title = strings.TrimSuffix(suggested, filepath.Ext(suggested))
+			}
+			cat := DetectCategory(suggested, settings.Categories)
+			return &VideoProbeResult{
+				IsStream:          true,
+				Protocol:          "dash",
+				URL:               rawURL,
+				Title:             title,
+				DurationSec:       dashInfo.TotalDuration,
+				Extractor:         "DASH",
+				Formats:           dashInfo.Formats,
+				SuggestedFileName: suggested,
+				Category:          cat.Name,
+				SaveDir:           ResolveSaveDir(settings.BaseDownloadDir, cat),
+			}, nil
+		}
+		// Fall back to yt-dlp if native DASH fetch failed or requires DRM/live handling
+	}
+
 	ytPath, _, err := m.EnsureToolchain(ctx, true, false, nil)
 	if err != nil {
 		return nil, err
@@ -351,6 +494,7 @@ func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (
 		Thumbnail:         meta.Thumbnail,
 		Extractor:         meta.ExtractorKey,
 		Formats:           formats,
+		Subtitles:         buildSubtitleOptions(meta.Subtitles, meta.AutomaticCaptions),
 		SuggestedFileName: suggested,
 		Category:          cat.Name,
 		SaveDir:           ResolveSaveDir(settings.BaseDownloadDir, cat),
@@ -533,6 +677,9 @@ func (m *Manager) downloadYTDLP(ctx context.Context, task *DownloadTask) error {
 	task.mu.Lock()
 	rawURL := task.URL
 	formatID := strings.TrimSpace(task.FormatID)
+	subLang := sanitizeSubtitleLang(task.SubtitleLang)
+	embedSubs := task.EmbedSubtitles
+	autoSubs := task.AutoSubtitles
 	targetPath := task.TargetPath
 	maxConns := task.MaxConnections
 	cookies := task.Cookies
@@ -569,12 +716,15 @@ func (m *Manager) downloadYTDLP(ctx context.Context, task *DownloadTask) error {
 
 	// Ensure target extension aligns with chosen format
 	desiredExt := ".mp4"
+	isAudioOnly := false
 	switch {
 	case formatID == "audio-mp3":
 		desiredExt = ".mp3"
+		isAudioOnly = true
 		args = append(args, "-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0")
 	case formatID == "audio-m4a":
 		desiredExt = ".m4a"
+		isAudioOnly = true
 		args = append(args, "-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a")
 	case strings.HasPrefix(formatID, "height:"):
 		h := strings.TrimPrefix(formatID, "height:")
@@ -583,6 +733,17 @@ func (m *Manager) downloadYTDLP(ctx context.Context, task *DownloadTask) error {
 		args = append(args, "-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b", "--merge-output-format", "mp4")
 	default:
 		args = append(args, "-f", formatID+"+ba/b", "--merge-output-format", "mp4")
+	}
+
+	if subLang != "" && !isAudioOnly {
+		args = append(args, "--write-subs", "--sub-langs", subLang)
+		if autoSubs {
+			args = append(args, "--write-auto-subs")
+		}
+		if embedSubs {
+			args = append(args, "--embed-subs")
+		}
+		task.AddLog("info", fmt.Sprintf("Subtitles enabled (lang=%s, auto=%v, embed=%v)", subLang, autoSubs, embedSubs))
 	}
 
 	targetStem := strings.TrimSuffix(targetPath, filepath.Ext(targetPath))
@@ -720,7 +881,7 @@ func (m *Manager) downloadYTDLP(ctx context.Context, task *DownloadTask) error {
 			}
 			continue
 		}
-		if strings.Contains(line, "[Merger]") || strings.Contains(line, "[ExtractAudio]") || strings.Contains(line, "[Fixup") {
+		if strings.Contains(line, "[Merger]") || strings.Contains(line, "[ExtractAudio]") || strings.Contains(line, "[EmbedSubtitle]") || strings.Contains(line, "[Fixup") {
 			task.mu.Lock()
 			task.Status = StatusMerging
 			task.addLogLocked("info", line)

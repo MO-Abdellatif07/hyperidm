@@ -111,7 +111,7 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	if task.Status == StatusProbing {
 		needProbe = true
 	}
-	if protocol == "hls" || protocol == "ytdlp" {
+	if protocol == "hls" || protocol == "dash" || protocol == "ytdlp" {
 		needProbe = false
 	}
 	task.mu.Unlock()
@@ -185,6 +185,12 @@ func (m *Manager) runDownloadTask(ctx context.Context, task *DownloadTask) {
 	case "hls":
 		var delegated bool
 		delegated, dlErr = m.downloadHLS(ctx, task, client)
+		if delegated {
+			usedYTDLP = true
+		}
+	case "dash":
+		var delegated bool
+		delegated, dlErr = m.downloadDASH(ctx, task, client)
 		if delegated {
 			usedYTDLP = true
 		}

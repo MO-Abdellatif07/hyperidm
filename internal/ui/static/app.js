@@ -331,7 +331,7 @@
               <div class="file-cat-badge">${categoryIconSVG(t.category)}</div>
               <div class="file-meta">
                 <div class="file-name" title="${escapeHTML(t.targetPath || t.fileName)}">${escapeHTML(t.fileName)}</div>
-                <div class="file-sub">${t.protocol === "hls" ? '<span class="proto-badge hls">HLS</span>' : t.protocol === "ytdlp" ? '<span class="proto-badge">STREAM</span>' : ""}${escapeHTML(t.error || t.category || "General")}</div>
+                <div class="file-sub">${t.protocol === "hls" ? '<span class="proto-badge hls">HLS</span>' : t.protocol === "dash" ? '<span class="proto-badge dash">DASH</span>' : t.protocol === "ytdlp" ? '<span class="proto-badge">STREAM</span>' : ""}${escapeHTML(t.error || t.category || "General")}</div>
               </div>
             </div>
           </td>
@@ -697,7 +697,12 @@
     $("add-video-panel").classList.add("hidden");
     $("btn-load-companion-playlist").classList.add("hidden");
     $("add-format-select").innerHTML = "";
+    $("add-subtitle-select").innerHTML = `<option value="">None</option>`;
+    $("add-embed-subs").checked = true;
+    $("add-subtitles-row").classList.add("hidden");
     $("add-playlist-format-select").innerHTML = "";
+    $("add-playlist-subtitle-select").value = "";
+    $("add-playlist-embed-subs").checked = true;
     $("add-playlist-filter").value = "";
     $("add-playlist-entries").innerHTML = "";
     state.playlistEntries = [];
@@ -744,6 +749,9 @@
     const baseName = ($("add-filename-input").value.trim() || vp.suggestedFileName || "video.mp4").replace(/\.[^.\/\\]+$/, "");
     $("add-filename-input").value = `${baseName}.${ext}`;
     $("add-filename-input").dataset.autoFilled = "true";
+
+    const proto = chosen.protocol || vp.protocol || "ytdlp";
+    $("add-subtitles-row").classList.toggle("hidden", proto !== "ytdlp" || Boolean(chosen.audioOnly));
 
     const catName = chosen.audioOnly ? "Music" : "Video";
     const catOpts = Array.from($("add-category-select").options).map((o) => o.value);
@@ -810,8 +818,8 @@
       const panel = $("add-video-panel");
       $("add-video-title").textContent = vp.title || "Video Stream";
       const badge = $("add-video-proto-badge");
-      badge.textContent = vp.extractor || (vp.protocol === "hls" ? "HLS" : "STREAM");
-      badge.className = `proto-badge ${vp.protocol === "hls" ? "hls" : ""}`;
+      badge.textContent = vp.extractor || (vp.protocol === "hls" ? "HLS" : vp.protocol === "dash" ? "DASH" : "STREAM");
+      badge.className = `proto-badge ${vp.protocol === "hls" ? "hls" : vp.protocol === "dash" ? "dash" : ""}`;
       $("add-video-duration").textContent = formatDuration(vp.durationSec);
       $("add-video-uploader").textContent = vp.uploader || "";
 
@@ -842,6 +850,25 @@
         })
         .join("");
       sel.onchange = applySelectedVideoFormat;
+
+      const subSel = $("add-subtitle-select");
+      if (vp.protocol === "ytdlp") {
+        const subs = vp.subtitles || [];
+        let subOpts = `<option value="">None</option>`;
+        if (subs.length > 0) {
+          subOpts += subs
+            .map((s) => `<option value="${escapeHTML(s.lang)}|${s.auto ? "1" : "0"}">${escapeHTML(s.label)}</option>`)
+            .join("");
+          subOpts += `<option value="all|0">All manual subtitles (all)</option>`;
+        } else {
+          subOpts += `<option value="en|1">English (en, auto fallback)</option>`;
+        }
+        subSel.innerHTML = subOpts;
+        $("add-subtitles-row").classList.remove("hidden");
+      } else {
+        subSel.innerHTML = `<option value="">None</option>`;
+        $("add-subtitles-row").classList.add("hidden");
+      }
 
       $("add-filename-input").value = vp.suggestedFileName || "video.mp4";
       $("add-filename-input").dataset.autoFilled = "true";
@@ -937,13 +964,16 @@
         showStatusToast("Select at least one playlist episode.", true);
         return;
       }
+      const plFormatId = $("add-playlist-format-select").value || "best";
+      const plSubLang = $("add-playlist-subtitle-select").value;
+      const plIsAudio = plFormatId === "audio-mp3" || plFormatId === "audio-m4a";
       try {
         const res = await api("/api/downloads/playlist", {
           method: "POST",
           body: JSON.stringify({
             playlistTitle: state.lastVideoProbe.title || "",
             items: selected,
-            formatId: $("add-playlist-format-select").value || "best",
+            formatId: plFormatId,
             protocol: "ytdlp",
             queueId: $("add-queue-select").value,
             category: $("add-category-select").value,
@@ -953,6 +983,9 @@
             maxConnections: Number($("add-threads-range").value) || 8,
             speedLimitBps: Math.max(0, Number($("add-speedlimit-kbps").value || 0)) * 1024,
             startQueue: startNow,
+            subtitleLang: !plIsAudio && plSubLang ? plSubLang : "",
+            embedSubtitles: !plIsAudio && Boolean(plSubLang) && $("add-playlist-embed-subs").checked,
+            autoSubtitles: !plIsAudio && Boolean(plSubLang),
             cookies: $("add-cookies").value.trim(),
             cookieEntries: state.pendingCookieEntries || [],
             referer: $("add-referer").value.trim(),
@@ -997,6 +1030,14 @@
       payload.videoTitle = vp.title || "";
       payload.thumbnailUrl = vp.thumbnail || "";
       payload.durationSec = vp.durationSec || 0;
+
+      const subRaw = $("add-subtitle-select").value;
+      if (subRaw && payload.protocol === "ytdlp" && !(chosenFmt && chosenFmt.audioOnly)) {
+        const [subLang, autoFlag] = subRaw.split("|");
+        payload.subtitleLang = subLang || "";
+        payload.autoSubtitles = autoFlag === "1";
+        payload.embedSubtitles = $("add-embed-subs").checked;
+      }
     } else if (state.lastProbeResult && state.lastProbedURL === url) {
       payload.knownTotalSize = state.lastProbeResult.totalSize;
       payload.knownAcceptRanges = state.lastProbeResult.acceptRanges;

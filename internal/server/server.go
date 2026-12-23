@@ -358,6 +358,9 @@ type playlistDownloadRequest struct {
 	MaxConnections int                    `json:"maxConnections"`
 	SpeedLimitBPS  int64                  `json:"speedLimitBps"`
 	StartQueue     bool                   `json:"startQueue"`
+	SubtitleLang   string                 `json:"subtitleLang"`
+	EmbedSubtitles bool                   `json:"embedSubtitles"`
+	AutoSubtitles  bool                   `json:"autoSubtitles"`
 	Headers        map[string]string      `json:"headers"`
 	Cookies        string                 `json:"cookies"`
 	CookieEntries  []engine.BrowserCookie `json:"cookieEntries"`
@@ -464,6 +467,9 @@ func (s *Server) handlePlaylistDownloads(w http.ResponseWriter, r *http.Request)
 			QueueID:        queueID,
 			Protocol:       protocol,
 			FormatID:       formatID,
+			SubtitleLang:   req.SubtitleLang,
+			EmbedSubtitles: req.EmbedSubtitles,
+			AutoSubtitles:  req.AutoSubtitles,
 			VideoTitle:     title,
 			ThumbnailURL:   strings.TrimSpace(it.ThumbnailURL),
 			DurationSec:    it.DurationSec,

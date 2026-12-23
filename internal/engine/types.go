@@ -64,8 +64,11 @@ type DownloadTask struct {
 	Category          string            `json:"category"`
 	QueueID           string            `json:"queueId"`
 	Status            TaskStatus        `json:"status"`
-	Protocol          string            `json:"protocol,omitempty"` // "http" | "hls" | "ytdlp"
+	Protocol          string            `json:"protocol,omitempty"` // "http" | "hls" | "dash" | "ytdlp"
 	FormatID          string            `json:"formatId,omitempty"`
+	SubtitleLang      string            `json:"subtitleLang,omitempty"`
+	EmbedSubtitles    bool              `json:"embedSubtitles,omitempty"`
+	AutoSubtitles     bool              `json:"autoSubtitles,omitempty"`
 	VideoTitle        string            `json:"videoTitle,omitempty"`
 	ThumbnailURL      string            `json:"thumbnailUrl,omitempty"`
 	DurationSec       float64           `json:"durationSec,omitempty"`
@@ -223,10 +226,17 @@ type VideoProbeRequest struct {
 	PlaylistLimit   int               `json:"playlistLimit,omitempty"`
 }
 
+// SubtitleOption describes an available subtitle or auto-caption track.
+type SubtitleOption struct {
+	Lang  string `json:"lang"`
+	Label string `json:"label"`
+	Auto  bool   `json:"auto,omitempty"`
+}
+
 // VideoProbeResult describes available formats and metadata for a video stream or playlist.
 type VideoProbeResult struct {
 	IsStream          bool                `json:"isStream"`
-	Protocol          string              `json:"protocol"` // "hls" | "ytdlp"
+	Protocol          string              `json:"protocol"` // "hls" | "dash" | "ytdlp"
 	URL               string              `json:"url"`
 	Title             string              `json:"title"`
 	Uploader          string              `json:"uploader,omitempty"`
@@ -234,6 +244,7 @@ type VideoProbeResult struct {
 	Thumbnail         string              `json:"thumbnail,omitempty"`
 	Extractor         string              `json:"extractor,omitempty"`
 	Formats           []VideoFormatOption `json:"formats"`
+	Subtitles         []SubtitleOption    `json:"subtitles,omitempty"`
 	SuggestedFileName string              `json:"suggestedFileName"`
 	Category          string              `json:"category"`
 	SaveDir           string              `json:"saveDir"`
@@ -279,6 +290,9 @@ type AddDownloadRequest struct {
 	QueueID          string            `json:"queueId,omitempty"`
 	Protocol         string            `json:"protocol,omitempty"`
 	FormatID         string            `json:"formatId,omitempty"`
+	SubtitleLang     string            `json:"subtitleLang,omitempty"`
+	EmbedSubtitles   bool              `json:"embedSubtitles,omitempty"`
+	AutoSubtitles    bool              `json:"autoSubtitles,omitempty"`
 	VideoTitle       string            `json:"videoTitle,omitempty"`
 	ThumbnailURL     string            `json:"thumbnailUrl,omitempty"`
 	DurationSec      float64           `json:"durationSec,omitempty"`
@@ -344,6 +358,9 @@ func (t *DownloadTask) Clone() *DownloadTask {
 		Status:            t.Status,
 		Protocol:          t.Protocol,
 		FormatID:          t.FormatID,
+		SubtitleLang:      t.SubtitleLang,
+		EmbedSubtitles:    t.EmbedSubtitles,
+		AutoSubtitles:     t.AutoSubtitles,
 		VideoTitle:        t.VideoTitle,
 		ThumbnailURL:      t.ThumbnailURL,
 		DurationSec:       t.DurationSec,

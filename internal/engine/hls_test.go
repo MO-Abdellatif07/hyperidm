@@ -263,7 +263,9 @@ func TestProtocolClassifierCookiesAndYtDlpProgress(t *testing.T) {
 		{"https://www.tiktok.com/@u/video/123", "", "ytdlp"},
 		{"https://cdn.example.com/live/master.m3u8?token=1", "", "hls"},
 		{"https://cdn.example.com/stream", "application/vnd.apple.mpegurl", "hls"},
-		{"https://cdn.example.com/video/manifest.mpd", "", "ytdlp"},
+		{"https://cdn.example.com/video/manifest.mpd", "", "dash"},
+		{"https://cdn.example.com/stream", "application/dash+xml", "dash"},
+		{"https://cdn.example.com/video.ism/manifest", "", "ytdlp"},
 		{"rtmp://stream.example.com/app/key", "", "ytdlp"},
 		{"https://cdn.example.com/archive.zip", "application/zip", "http"},
 	}

@@ -43,7 +43,7 @@ var streamingHosts = []string{
 	"vkvideo.ru",
 }
 
-// ClassifyURLProtocol determines whether a URL should use "http", "hls", or "ytdlp".
+// ClassifyURLProtocol determines whether a URL should use "http", "hls", "dash", or "ytdlp".
 func ClassifyURLProtocol(rawURL, contentType string) string {
 	rawURL = strings.TrimSpace(rawURL)
 	ct := strings.ToLower(contentType)
@@ -51,7 +51,10 @@ func ClassifyURLProtocol(rawURL, contentType string) string {
 	if strings.Contains(ct, "mpegurl") || strings.Contains(ct, "vnd.apple.mpegurl") || strings.Contains(ct, "x-mpegurl") {
 		return "hls"
 	}
-	if strings.Contains(ct, "dash+xml") || strings.Contains(ct, "vnd.ms-sstr+xml") {
+	if strings.Contains(ct, "dash+xml") {
+		return "dash"
+	}
+	if strings.Contains(ct, "vnd.ms-sstr+xml") {
 		return "ytdlp"
 	}
 
@@ -71,7 +74,10 @@ func ClassifyURLProtocol(rawURL, contentType string) string {
 	if strings.HasSuffix(p, ".m3u8") || strings.HasSuffix(p, ".m3u") || strings.Contains(q, ".m3u8") {
 		return "hls"
 	}
-	if strings.HasSuffix(p, ".mpd") || strings.HasSuffix(p, ".f4m") || strings.Contains(p, ".ism/manifest") || strings.HasSuffix(p, ".ism") {
+	if strings.HasSuffix(p, ".mpd") || strings.Contains(q, ".mpd") {
+		return "dash"
+	}
+	if strings.HasSuffix(p, ".f4m") || strings.Contains(p, ".ism/manifest") || strings.HasSuffix(p, ".ism") {
 		return "ytdlp"
 	}
 

@@ -506,7 +506,7 @@ func (m *Manager) Probe(ctx context.Context, req ProbeRequest) (*ProbeResult, er
 	settings := m.getSettingsSnapshot()
 	if proto := ClassifyURLProtocol(req.URL, ""); proto != "http" {
 		fn := SanitizeWindowsFilename(extractFilename("", req.URL, ""))
-		if proto == "hls" || proto == "ytdlp" {
+		if proto == "hls" || proto == "dash" || proto == "ytdlp" {
 			stem := strings.TrimSuffix(fn, filepath.Ext(fn))
 			if stem == "" || stem == "download" {
 				stem = "video"
@@ -540,13 +540,13 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 	}
 
 	var probeRes *ProbeResult
-	if protocol == "hls" || protocol == "ytdlp" {
+	if protocol == "hls" || protocol == "dash" || protocol == "ytdlp" {
 		fn := strings.TrimSpace(req.FileName)
 		if fn == "" && strings.TrimSpace(req.VideoTitle) != "" {
 			ext := ".mp4"
 			if req.FormatID == "audio-mp3" {
 				ext = ".mp3"
-			} else if req.FormatID == "audio-m4a" {
+			} else if req.FormatID == "audio-m4a" || strings.HasPrefix(req.FormatID, "dash-audio:") {
 				ext = ".m4a"
 			}
 			fn = SanitizeWindowsFilename(req.VideoTitle + ext)
@@ -555,7 +555,7 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 			ext := ".mp4"
 			if req.FormatID == "audio-mp3" {
 				ext = ".mp3"
-			} else if req.FormatID == "audio-m4a" {
+			} else if req.FormatID == "audio-m4a" || strings.HasPrefix(req.FormatID, "dash-audio:") {
 				ext = ".m4a"
 			}
 			base := extractFilename("", req.URL, "")
@@ -673,6 +673,9 @@ func (m *Manager) AddDownload(ctx context.Context, req AddDownloadRequest) (*Dow
 		Status:           status,
 		Protocol:         protocol,
 		FormatID:         strings.TrimSpace(req.FormatID),
+		SubtitleLang:     sanitizeSubtitleLang(req.SubtitleLang),
+		EmbedSubtitles:   req.EmbedSubtitles,
+		AutoSubtitles:    req.AutoSubtitles,
 		VideoTitle:       strings.TrimSpace(req.VideoTitle),
 		ThumbnailURL:     strings.TrimSpace(req.ThumbnailURL),
 		DurationSec:      req.DurationSec,
@@ -1026,6 +1029,7 @@ func (m *Manager) DeleteTask(id string, deleteFile bool) error {
 	if targetPath != "" {
 		_ = os.Remove(targetPath + ".part")
 		_ = os.RemoveAll(targetPath + ".hls")
+		_ = os.RemoveAll(targetPath + ".dash")
 		if deleteFile {
 			_ = os.Remove(targetPath)
 		}
