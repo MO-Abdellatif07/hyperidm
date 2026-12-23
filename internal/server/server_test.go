@@ -302,3 +302,65 @@ func TestUpdateEndpoints(t *testing.T) {
 		t.Fatalf("unexpected update check result: %+v", checked)
 	}
 }
+
+func TestPlaylistDownloadsEndpoint(t *testing.T) {
+	tmp := t.TempDir()
+	mgr, err := engine.NewManager(filepath.Join(tmp, "cfg"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Shutdown()
+
+	s := mgr.Snapshot().Settings
+	s.BaseDownloadDir = filepath.Join(tmp, "dl")
+	mgr.UpdateSettings(s)
+
+	apiSrv := NewServer(mgr, ui.StaticFS(), PlatformHooks{}, "127.0.0.1:0")
+	ts := httptest.NewServer(apiSrv.Handler())
+	defer ts.Close()
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"playlistTitle": "Album: Live Sessions",
+		"formatId":      "audio-mp3",
+		"createSubdir":  true,
+		"prefixIndex":   true,
+		"startQueue":    false,
+		"items": []map[string]interface{}{
+			{"index": 1, "url": "https://www.youtube.com/watch?v=1", "title": "Episode One", "durationSec": 120},
+			{"index": 2, "url": "https://www.youtube.com/watch?v=2", "title": "Episode Two", "durationSec": 180},
+			{"index": 3, "url": "https://www.youtube.com/watch?v=3", "title": "Episode Three", "durationSec": 240},
+		},
+	})
+	resp, err := http.Post(ts.URL+"/api/downloads/playlist", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST /api/downloads/playlist: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d", resp.StatusCode)
+	}
+
+	var out struct {
+		Count   int                    `json:"count"`
+		SaveDir string                 `json:"saveDir"`
+		Added   []*engine.DownloadTask `json:"added"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode playlist resp: %v", err)
+	}
+	if out.Count != 3 || len(out.Added) != 3 {
+		t.Fatalf("expected 3 added tasks, got %d", out.Count)
+	}
+	if out.Added[0].FileName != "01 - Episode One.mp3" || out.Added[2].FileName != "03 - Episode Three.mp3" {
+		t.Fatalf("unexpected numbered filenames: %s, %s", out.Added[0].FileName, out.Added[2].FileName)
+	}
+	if out.Added[0].Status != engine.StatusQueued {
+		t.Fatalf("expected queued status, got %s", out.Added[0].Status)
+	}
+	if out.Added[0].FormatID != "audio-mp3" || out.Added[0].Category != "Music" {
+		t.Fatalf("unexpected format/category: %s / %s", out.Added[0].FormatID, out.Added[0].Category)
+	}
+	if !strings.Contains(out.SaveDir, "Music") || !strings.Contains(out.SaveDir, "Album_ Live Sessions") {
+		t.Fatalf("expected sanitized Music playlist subdir, got %q", out.SaveDir)
+	}
+}

@@ -26,6 +26,8 @@
     lastProbeResult: null,
     updateStatus: null,
     dismissedUpdateVersion: "",
+    playlistEntries: [],
+    playlistFilter: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -589,6 +591,96 @@
     return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
   }
 
+  function setAddModalPlaylistMode(isPlaylist) {
+    const card = document.querySelector("#modal-add .modal-card");
+    if (card) {
+      card.classList.toggle("modal-lg", isPlaylist);
+      card.classList.toggle("modal-md", !isPlaylist);
+    }
+    $("add-playlist-panel").classList.toggle("hidden", !isPlaylist);
+    $("add-filename-row").classList.toggle("hidden", isPlaylist);
+    if (isPlaylist) {
+      $("add-video-panel").classList.add("hidden");
+      updatePlaylistSelectionUI();
+    } else {
+      $("btn-add-queue").textContent = "Download Later (Queue)";
+      $("btn-add-start").textContent = "Start Download";
+    }
+  }
+
+  function applySelectedPlaylistFormat() {
+    const vp = state.lastVideoProbe;
+    if (!vp || !vp.isPlaylist) return;
+    const sel = $("add-playlist-format-select");
+    const chosen = (vp.formats || []).find((f) => f.id === sel.value) || (vp.formats || [])[0];
+    if (!chosen) return;
+    const catName = chosen.audioOnly ? "Music" : "Video";
+    const catOpts = Array.from($("add-category-select").options).map((o) => o.value);
+    if (catOpts.includes(catName)) {
+      $("add-category-select").value = catName;
+    }
+    if (state.settings.baseDownloadDir) {
+      const sep = state.settings.baseDownloadDir.includes("\\") ? "\\" : "/";
+      $("add-savedir-input").value = `${state.settings.baseDownloadDir}${sep}${catName}`;
+    }
+  }
+
+  function visiblePlaylistEntries() {
+    const q = (state.playlistFilter || "").trim().toLowerCase();
+    if (!q) return state.playlistEntries;
+    return state.playlistEntries.filter(
+      (e) =>
+        (e.title || "").toLowerCase().includes(q) ||
+        (e.uploader || "").toLowerCase().includes(q) ||
+        String(e.index).includes(q)
+    );
+  }
+
+  function updatePlaylistSelectionUI() {
+    const selected = state.playlistEntries.filter((e) => !e.unavailable && e._checked).length;
+    $("add-playlist-selected-label").textContent = `${selected} selected`;
+    if (!$("add-playlist-panel").classList.contains("hidden")) {
+      $("btn-add-queue").textContent = `Queue Selected (${selected})`;
+      $("btn-add-start").textContent = `Download Selected (${selected})`;
+    }
+  }
+
+  function renderPlaylistEntries() {
+    const container = $("add-playlist-entries");
+    const visible = visiblePlaylistEntries();
+    if (visible.length === 0) {
+      container.innerHTML = `<div class="playlist-entry-row unavailable"><span></span><span></span><span class="playlist-entry-title">No matching videos</span><span></span></div>`;
+      updatePlaylistSelectionUI();
+      return;
+    }
+    container.innerHTML = visible
+      .map((e) => {
+        const disabledAttr = e.unavailable ? "disabled" : "";
+        const checkedAttr = !e.unavailable && e._checked ? "checked" : "";
+        const dur = e.unavailable ? "N/A" : formatDuration(e.durationSec) || "--";
+        return `<label class="playlist-entry-row ${e.unavailable ? "unavailable" : ""}">
+          <input type="checkbox" class="playlist-entry-chk" data-url="${escapeHTML(e.url)}" data-idx="${e.index}" ${checkedAttr} ${disabledAttr} />
+          <span class="playlist-entry-idx mono">#${e.index}</span>
+          <span class="playlist-entry-title" title="${escapeHTML(e.title)}">${escapeHTML(e.title)}</span>
+          <span class="playlist-entry-dur mono">${escapeHTML(dur)}</span>
+        </label>`;
+      })
+      .join("");
+
+    container.querySelectorAll(".playlist-entry-chk").forEach((chk) => {
+      chk.onchange = () => {
+        const idx = Number(chk.dataset.idx);
+        const targetURL = chk.dataset.url;
+        const item = state.playlistEntries.find((e) => e.index === idx && e.url === targetURL);
+        if (item && !item.unavailable) {
+          item._checked = chk.checked;
+        }
+        updatePlaylistSelectionUI();
+      };
+    });
+    updatePlaylistSelectionUI();
+  }
+
   // Modal: Add New Download
   function openAddModal(prefill = {}) {
     $("add-url-input").value = prefill.url || "";
@@ -603,12 +695,19 @@
     $("add-checksum").value = "";
     $("add-probe-status").classList.add("hidden");
     $("add-video-panel").classList.add("hidden");
+    $("btn-load-companion-playlist").classList.add("hidden");
     $("add-format-select").innerHTML = "";
+    $("add-playlist-format-select").innerHTML = "";
+    $("add-playlist-filter").value = "";
+    $("add-playlist-entries").innerHTML = "";
+    state.playlistEntries = [];
+    state.playlistFilter = "";
     state.lastProbedURL = "";
     state.lastProbeResult = null;
     state.lastVideoProbe = null;
     state.pendingCookieEntries = Array.isArray(prefill.cookieEntries) ? prefill.cookieEntries : [];
     state.pendingVideoTitle = prefill.title || "";
+    setAddModalPlaylistMode(false);
 
     const defThreads = state.settings.defaultConnections || 8;
     $("add-threads-range").value = defThreads;
@@ -657,15 +756,19 @@
     }
   }
 
-  async function probeVideoStreamURL(url) {
+  async function probeVideoStreamURL(url, opts = {}) {
     url = (url || $("add-url-input").value || "").trim();
     if (!url || !/^https?:\/\//i.test(url)) return;
 
     const banner = $("add-probe-status");
     banner.className = "probe-banner";
-    banner.textContent = "Extracting video stream formats & qualities (first run may download yt-dlp)...";
+    banner.textContent = opts.includePlaylist
+      ? "Loading playlist episodes..."
+      : "Extracting video stream formats & qualities (first run may download yt-dlp)...";
     banner.classList.remove("hidden");
     $("add-video-panel").classList.add("hidden");
+    $("btn-load-companion-playlist").classList.add("hidden");
+    setAddModalPlaylistMode(false);
 
     try {
       const vp = await api("/api/video/probe", {
@@ -677,12 +780,33 @@
           cookieEntries: state.pendingCookieEntries || [],
           referer: $("add-referer").value.trim(),
           userAgent: $("add-useragent").value.trim(),
+          includePlaylist: Boolean(opts.includePlaylist),
         }),
       });
       state.lastProbedURL = url;
       state.lastVideoProbe = vp;
       state.lastProbeResult = null;
 
+      if (vp.isPlaylist) {
+        $("add-playlist-title").textContent = vp.title || "Playlist";
+        $("add-playlist-count").textContent = `${vp.playlistCount || (vp.entries || []).length} videos`;
+        $("add-playlist-uploader").textContent = vp.uploader || "";
+        const plSel = $("add-playlist-format-select");
+        plSel.innerHTML = (vp.formats || [])
+          .map((f) => `<option value="${escapeHTML(f.id)}">${escapeHTML(f.label)}</option>`)
+          .join("");
+        plSel.onchange = applySelectedPlaylistFormat;
+        state.playlistEntries = (vp.entries || []).map((e) => ({ ...e, _checked: !e.unavailable }));
+        state.playlistFilter = "";
+        $("add-playlist-filter").value = "";
+        applySelectedPlaylistFormat();
+        setAddModalPlaylistMode(true);
+        renderPlaylistEntries();
+        banner.textContent = `Playlist detected (${vp.playlistCount || state.playlistEntries.length} videos) — pick episodes & shared quality below`;
+        return;
+      }
+
+      setAddModalPlaylistMode(false);
       const panel = $("add-video-panel");
       $("add-video-title").textContent = vp.title || "Video Stream";
       const badge = $("add-video-proto-badge");
@@ -690,6 +814,17 @@
       badge.className = `proto-badge ${vp.protocol === "hls" ? "hls" : ""}`;
       $("add-video-duration").textContent = formatDuration(vp.durationSec);
       $("add-video-uploader").textContent = vp.uploader || "";
+
+      const companionBtn = $("btn-load-companion-playlist");
+      if (vp.hasPlaylist && vp.playlistUrl) {
+        companionBtn.classList.remove("hidden");
+        companionBtn.onclick = () => {
+          $("add-url-input").value = vp.playlistUrl;
+          probeVideoStreamURL(vp.playlistUrl, { includePlaylist: true });
+        };
+      } else {
+        companionBtn.classList.add("hidden");
+      }
 
       const thumb = $("add-video-thumb");
       if (vp.thumbnail) {
@@ -716,6 +851,7 @@
       banner.textContent = `Video stream ready (${(vp.formats || []).length} formats detected) — choose quality below`;
     } catch (err) {
       state.lastVideoProbe = null;
+      setAddModalPlaylistMode(false);
       banner.className = "probe-banner error";
       banner.textContent = `Stream detection failed: ${err.message}`;
     }
@@ -730,6 +866,8 @@
     banner.textContent = "Probing remote server...";
     banner.classList.remove("hidden");
     $("add-video-panel").classList.add("hidden");
+    $("btn-load-companion-playlist").classList.add("hidden");
+    setAddModalPlaylistMode(false);
     state.lastVideoProbe = null;
 
     try {
@@ -782,6 +920,52 @@
     const url = $("add-url-input").value.trim();
     if (!url) {
       showStatusToast("Please enter a valid download URL.", true);
+      return;
+    }
+
+    if (state.lastVideoProbe && state.lastVideoProbe.isPlaylist && state.lastProbedURL === url) {
+      const selected = state.playlistEntries
+        .filter((e) => !e.unavailable && e._checked)
+        .map((e) => ({
+          index: e.index,
+          url: e.url,
+          title: e.title,
+          thumbnailUrl: e.thumbnail || "",
+          durationSec: e.durationSec || 0,
+        }));
+      if (selected.length === 0) {
+        showStatusToast("Select at least one playlist episode.", true);
+        return;
+      }
+      try {
+        const res = await api("/api/downloads/playlist", {
+          method: "POST",
+          body: JSON.stringify({
+            playlistTitle: state.lastVideoProbe.title || "",
+            items: selected,
+            formatId: $("add-playlist-format-select").value || "best",
+            protocol: "ytdlp",
+            queueId: $("add-queue-select").value,
+            category: $("add-category-select").value,
+            saveDir: $("add-savedir-input").value.trim(),
+            createSubdir: $("add-playlist-subdir").checked,
+            prefixIndex: $("add-playlist-prefix").checked,
+            maxConnections: Number($("add-threads-range").value) || 8,
+            speedLimitBps: Math.max(0, Number($("add-speedlimit-kbps").value || 0)) * 1024,
+            startQueue: startNow,
+            cookies: $("add-cookies").value.trim(),
+            cookieEntries: state.pendingCookieEntries || [],
+            referer: $("add-referer").value.trim(),
+            userAgent: $("add-useragent").value.trim(),
+          }),
+        });
+        $("modal-add").classList.add("hidden");
+        const snap = await api("/api/state");
+        applySnapshot(snap);
+        showStatusToast(startNow ? `Started playlist (${res.count} videos)` : `Queued ${res.count} playlist videos`);
+      } catch (err) {
+        showStatusToast(err.message, true);
+      }
       return;
     }
 
@@ -1423,6 +1607,22 @@
     };
     $("add-filename-input").oninput = () => {
       $("add-filename-input").dataset.autoFilled = "false";
+    };
+    $("add-playlist-filter").oninput = () => {
+      state.playlistFilter = $("add-playlist-filter").value;
+      renderPlaylistEntries();
+    };
+    $("btn-playlist-sel-all").onclick = () => {
+      visiblePlaylistEntries().forEach((e) => {
+        if (!e.unavailable) e._checked = true;
+      });
+      renderPlaylistEntries();
+    };
+    $("btn-playlist-sel-none").onclick = () => {
+      visiblePlaylistEntries().forEach((e) => {
+        e._checked = false;
+      });
+      renderPlaylistEntries();
     };
 
     let probeDebounce = null;

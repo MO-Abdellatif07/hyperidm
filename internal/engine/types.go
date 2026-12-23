@@ -198,18 +198,32 @@ type VideoFormatOption struct {
 	AudioOnly  bool    `json:"audioOnly,omitempty"`
 }
 
-// VideoProbeRequest configures probing a streaming video URL or webpage.
-type VideoProbeRequest struct {
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	Cookies       string            `json:"cookies,omitempty"`
-	CookieEntries []BrowserCookie   `json:"cookieEntries,omitempty"`
-	Referer       string            `json:"referer,omitempty"`
-	UserAgent     string            `json:"userAgent,omitempty"`
-	Title         string            `json:"title,omitempty"`
+// PlaylistEntry describes one selectable video inside a probed playlist or channel.
+type PlaylistEntry struct {
+	Index       int     `json:"index"`
+	ID          string  `json:"id,omitempty"`
+	URL         string  `json:"url"`
+	Title       string  `json:"title"`
+	Uploader    string  `json:"uploader,omitempty"`
+	DurationSec float64 `json:"durationSec,omitempty"`
+	Thumbnail   string  `json:"thumbnail,omitempty"`
+	Unavailable bool    `json:"unavailable,omitempty"`
 }
 
-// VideoProbeResult describes available formats and metadata for a video stream.
+// VideoProbeRequest configures probing a streaming video URL or webpage.
+type VideoProbeRequest struct {
+	URL             string            `json:"url"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	Cookies         string            `json:"cookies,omitempty"`
+	CookieEntries   []BrowserCookie   `json:"cookieEntries,omitempty"`
+	Referer         string            `json:"referer,omitempty"`
+	UserAgent       string            `json:"userAgent,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	IncludePlaylist bool              `json:"includePlaylist,omitempty"`
+	PlaylistLimit   int               `json:"playlistLimit,omitempty"`
+}
+
+// VideoProbeResult describes available formats and metadata for a video stream or playlist.
 type VideoProbeResult struct {
 	IsStream          bool                `json:"isStream"`
 	Protocol          string              `json:"protocol"` // "hls" | "ytdlp"
@@ -223,6 +237,11 @@ type VideoProbeResult struct {
 	SuggestedFileName string              `json:"suggestedFileName"`
 	Category          string              `json:"category"`
 	SaveDir           string              `json:"saveDir"`
+	IsPlaylist        bool                `json:"isPlaylist,omitempty"`
+	PlaylistCount     int                 `json:"playlistCount,omitempty"`
+	Entries           []PlaylistEntry     `json:"entries,omitempty"`
+	HasPlaylist       bool                `json:"hasPlaylist,omitempty"`
+	PlaylistURL       string              `json:"playlistUrl,omitempty"`
 }
 
 // ToolchainStatus reports installation status for yt-dlp and ffmpeg.

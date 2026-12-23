@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -105,6 +107,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("POST /api/downloads", s.handleAddDownload)
 	s.mux.HandleFunc("POST /api/downloads/batch", s.handleBatchDownloads)
+	s.mux.HandleFunc("POST /api/downloads/playlist", s.handlePlaylistDownloads)
 	s.mux.HandleFunc("POST /api/downloads/bulk", s.handleBulkAction)
 	s.mux.HandleFunc("GET /api/downloads/{id}", s.handleGetDownload)
 	s.mux.HandleFunc("POST /api/downloads/{id}/pause", s.handlePauseDownload)
@@ -331,6 +334,165 @@ func (s *Server) handleBatchDownloads(w http.ResponseWriter, r *http.Request) {
 		"added":  added,
 		"failed": failed,
 		"count":  len(added),
+	})
+}
+
+type playlistDownloadItem struct {
+	Index        int     `json:"index"`
+	URL          string  `json:"url"`
+	Title        string  `json:"title"`
+	ThumbnailURL string  `json:"thumbnailUrl"`
+	DurationSec  float64 `json:"durationSec"`
+}
+
+type playlistDownloadRequest struct {
+	PlaylistTitle  string                 `json:"playlistTitle"`
+	Items          []playlistDownloadItem `json:"items"`
+	FormatID       string                 `json:"formatId"`
+	Protocol       string                 `json:"protocol"`
+	QueueID        string                 `json:"queueId"`
+	Category       string                 `json:"category"`
+	SaveDir        string                 `json:"saveDir"`
+	CreateSubdir   bool                   `json:"createSubdir"`
+	PrefixIndex    bool                   `json:"prefixIndex"`
+	MaxConnections int                    `json:"maxConnections"`
+	SpeedLimitBPS  int64                  `json:"speedLimitBps"`
+	StartQueue     bool                   `json:"startQueue"`
+	Headers        map[string]string      `json:"headers"`
+	Cookies        string                 `json:"cookies"`
+	CookieEntries  []engine.BrowserCookie `json:"cookieEntries"`
+	Referer        string                 `json:"referer"`
+	UserAgent      string                 `json:"userAgent"`
+}
+
+func (s *Server) handlePlaylistDownloads(w http.ResponseWriter, r *http.Request) {
+	var req playlistDownloadRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request JSON")
+		return
+	}
+	if len(req.Items) == 0 {
+		writeError(w, http.StatusBadRequest, "at least one playlist item is required")
+		return
+	}
+
+	settings := s.mgr.Snapshot().Settings
+	formatID := strings.TrimSpace(req.FormatID)
+	if formatID == "" {
+		formatID = "best"
+	}
+	protocol := strings.TrimSpace(req.Protocol)
+	if protocol == "" {
+		protocol = "ytdlp"
+	}
+
+	ext := ".mp4"
+	defaultCat := "Video"
+	if formatID == "audio-mp3" {
+		ext = ".mp3"
+		defaultCat = "Music"
+	} else if formatID == "audio-m4a" {
+		ext = ".m4a"
+		defaultCat = "Music"
+	}
+	category := strings.TrimSpace(req.Category)
+	if category == "" {
+		category = defaultCat
+	}
+
+	baseSaveDir := strings.TrimSpace(req.SaveDir)
+	if baseSaveDir == "" {
+		if rule, ok := engine.FindCategoryByNameOrID(category, settings.Categories); ok {
+			baseSaveDir = engine.ResolveSaveDir(settings.BaseDownloadDir, rule)
+		} else {
+			baseSaveDir = filepath.Join(settings.BaseDownloadDir, category)
+		}
+	}
+	effectiveSaveDir := baseSaveDir
+	if req.CreateSubdir && strings.TrimSpace(req.PlaylistTitle) != "" {
+		subdirName := engine.SanitizeWindowsFilename(req.PlaylistTitle)
+		if subdirName != "" {
+			effectiveSaveDir = filepath.Join(baseSaveDir, subdirName)
+		}
+	}
+
+	queueID := strings.TrimSpace(req.QueueID)
+	if queueID == "" {
+		queueID = "main"
+	}
+
+	maxIdx := len(req.Items)
+	for _, it := range req.Items {
+		if it.Index > maxIdx {
+			maxIdx = it.Index
+		}
+	}
+	padWidth := len(strconv.Itoa(maxIdx))
+	if padWidth < 2 {
+		padWidth = 2
+	}
+
+	falseVal := false
+	var added []*engine.DownloadTask
+	var failed []map[string]string
+
+	for i, it := range req.Items {
+		itemURL := strings.TrimSpace(it.URL)
+		if itemURL == "" {
+			failed = append(failed, map[string]string{"url": "", "error": "missing item URL"})
+			continue
+		}
+		idx := it.Index
+		if idx <= 0 {
+			idx = i + 1
+		}
+		title := strings.TrimSpace(it.Title)
+		if title == "" {
+			title = fmt.Sprintf("Video %d", idx)
+		}
+		rawName := title + ext
+		if req.PrefixIndex {
+			rawName = fmt.Sprintf("%0*d - %s%s", padWidth, idx, title, ext)
+		}
+		fileName := engine.SanitizeWindowsFilename(rawName)
+
+		task, err := s.mgr.AddDownload(r.Context(), engine.AddDownloadRequest{
+			URL:            itemURL,
+			FileName:       fileName,
+			SaveDir:        effectiveSaveDir,
+			Category:       category,
+			QueueID:        queueID,
+			Protocol:       protocol,
+			FormatID:       formatID,
+			VideoTitle:     title,
+			ThumbnailURL:   strings.TrimSpace(it.ThumbnailURL),
+			DurationSec:    it.DurationSec,
+			MaxConnections: req.MaxConnections,
+			SpeedLimitBPS:  req.SpeedLimitBPS,
+			StartNow:       &falseVal,
+			Headers:        req.Headers,
+			Cookies:        req.Cookies,
+			CookieEntries:  req.CookieEntries,
+			Referer:        req.Referer,
+			UserAgent:      req.UserAgent,
+		})
+		if err != nil {
+			failed = append(failed, map[string]string{"url": itemURL, "error": err.Error()})
+			continue
+		}
+		added = append(added, task)
+	}
+
+	if req.StartQueue && len(added) > 0 {
+		_ = s.mgr.StartQueue(queueID)
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]interface{}{
+		"added":   added,
+		"failed":  failed,
+		"count":   len(added),
+		"queueId": queueID,
+		"saveDir": effectiveSaveDir,
 	})
 }
 

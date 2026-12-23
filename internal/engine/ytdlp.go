@@ -17,15 +17,26 @@ import (
 	"time"
 )
 
+type ytDlpThumbnail struct {
+	URL string `json:"url"`
+}
+
 type ytDlpJSON struct {
-	Title        string          `json:"title"`
-	Uploader     string          `json:"uploader"`
-	Channel      string          `json:"channel"`
-	Duration     float64         `json:"duration"`
-	Thumbnail    string          `json:"thumbnail"`
-	ExtractorKey string          `json:"extractor_key"`
-	Formats      []ytDlpFormat   `json:"formats"`
-	Entries      []ytDlpJSON     `json:"entries"`
+	Type          string           `json:"_type"`
+	ID            string           `json:"id"`
+	URL           string           `json:"url"`
+	WebpageURL    string           `json:"webpage_url"`
+	OriginalURL   string           `json:"original_url"`
+	Title         string           `json:"title"`
+	Uploader      string           `json:"uploader"`
+	Channel       string           `json:"channel"`
+	Duration      float64          `json:"duration"`
+	Thumbnail     string           `json:"thumbnail"`
+	Thumbnails    []ytDlpThumbnail `json:"thumbnails"`
+	ExtractorKey  string           `json:"extractor_key"`
+	PlaylistIndex int              `json:"playlist_index"`
+	Formats       []ytDlpFormat    `json:"formats"`
+	Entries       []ytDlpJSON      `json:"entries"`
 }
 
 type ytDlpFormat struct {
@@ -40,7 +51,142 @@ type ytDlpFormat struct {
 	TBR            float64 `json:"tbr"`
 }
 
-// ProbeVideoStream discovers stream metadata and selectable formats for YouTube, DASH, HLS, and 1,000+ sites.
+// DefaultPlaylistFormatOptions returns shared quality presets for playlist batch downloads.
+func DefaultPlaylistFormatOptions() []VideoFormatOption {
+	return []VideoFormatOption{
+		{ID: "best", Label: "Best Available Quality (MP4 Video + Audio)", Protocol: "ytdlp", Ext: "mp4"},
+		{ID: "height:2160", Label: "2160p 4K UHD (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 2160},
+		{ID: "height:1440", Label: "1440p 2K QHD (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 1440},
+		{ID: "height:1080", Label: "1080p Full HD (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 1080},
+		{ID: "height:720", Label: "720p HD (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 720},
+		{ID: "height:480", Label: "480p (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 480},
+		{ID: "height:360", Label: "360p (MP4)", Protocol: "ytdlp", Ext: "mp4", Height: 360},
+		{ID: "audio-mp3", Label: "Audio Only — MP3 (320 kbps)", Protocol: "ytdlp", Ext: "mp3", AudioOnly: true},
+		{ID: "audio-m4a", Label: "Audio Only — M4A (Original)", Protocol: "ytdlp", Ext: "m4a", AudioOnly: true},
+	}
+}
+
+func isHTTPURL(s string) bool {
+	l := strings.ToLower(strings.TrimSpace(s))
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
+}
+
+func pickThumbnail(direct string, list []ytDlpThumbnail) string {
+	if strings.TrimSpace(direct) != "" {
+		return strings.TrimSpace(direct)
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		if u := strings.TrimSpace(list[i].URL); u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
+func parseYtDlpPlaylistJSON(data []byte, rawURL, fallbackTitle string, settings Settings) (*VideoProbeResult, error) {
+	var meta ytDlpJSON
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return nil, fmt.Errorf("failed to parse playlist metadata: %w", err)
+	}
+
+	extractor := strings.TrimSpace(meta.ExtractorKey)
+	isYouTube := strings.Contains(strings.ToLower(extractor), "youtube") || strings.Contains(strings.ToLower(rawURL), "youtu")
+
+	const maxEntries = 500
+	var entries []PlaylistEntry
+	var flatten func(list []ytDlpJSON)
+	flatten = func(list []ytDlpJSON) {
+		for _, item := range list {
+			if len(entries) >= maxEntries {
+				return
+			}
+			if len(item.Entries) > 0 && item.Type == "playlist" {
+				flatten(item.Entries)
+				continue
+			}
+			if len(item.Entries) > 0 {
+				flatten(item.Entries)
+				continue
+			}
+			entryURL := ""
+			switch {
+			case isHTTPURL(item.WebpageURL):
+				entryURL = strings.TrimSpace(item.WebpageURL)
+			case isHTTPURL(item.URL):
+				entryURL = strings.TrimSpace(item.URL)
+			case isHTTPURL(item.OriginalURL):
+				entryURL = strings.TrimSpace(item.OriginalURL)
+			case isYouTube && strings.TrimSpace(item.ID) != "":
+				entryURL = "https://www.youtube.com/watch?v=" + strings.TrimSpace(item.ID)
+			}
+			if entryURL == "" {
+				continue
+			}
+			title := strings.TrimSpace(item.Title)
+			if title == "" {
+				title = fmt.Sprintf("Video %d", len(entries)+1)
+			}
+			lowerTitle := strings.ToLower(title)
+			unavail := lowerTitle == "[deleted video]" || lowerTitle == "[private video]" || lowerTitle == "[unavailable video]"
+			uploader := strings.TrimSpace(item.Uploader)
+			if uploader == "" {
+				uploader = strings.TrimSpace(item.Channel)
+			}
+			idx := item.PlaylistIndex
+			if idx <= 0 {
+				idx = len(entries) + 1
+			}
+			entries = append(entries, PlaylistEntry{
+				Index:       idx,
+				ID:          strings.TrimSpace(item.ID),
+				URL:         entryURL,
+				Title:       title,
+				Uploader:    uploader,
+				DurationSec: item.Duration,
+				Thumbnail:   pickThumbnail(item.Thumbnail, item.Thumbnails),
+				Unavailable: unavail,
+			})
+		}
+	}
+	flatten(meta.Entries)
+
+	title := strings.TrimSpace(meta.Title)
+	if title == "" {
+		title = strings.TrimSpace(fallbackTitle)
+	}
+	if title == "" {
+		title = "Playlist"
+	}
+	uploader := strings.TrimSpace(meta.Uploader)
+	if uploader == "" {
+		uploader = strings.TrimSpace(meta.Channel)
+	}
+	topThumb := pickThumbnail(meta.Thumbnail, meta.Thumbnails)
+	if topThumb == "" && len(entries) > 0 {
+		topThumb = entries[0].Thumbnail
+	}
+	suggested := SanitizeWindowsFilename(title)
+	cat := DetectCategory("video.mp4", settings.Categories)
+
+	return &VideoProbeResult{
+		IsStream:          true,
+		IsPlaylist:        true,
+		Protocol:          "ytdlp",
+		URL:               rawURL,
+		Title:             title,
+		Uploader:          uploader,
+		Thumbnail:         topThumb,
+		Extractor:         extractor,
+		Formats:           DefaultPlaylistFormatOptions(),
+		Entries:           entries,
+		PlaylistCount:     len(entries),
+		SuggestedFileName: suggested,
+		Category:          cat.Name,
+		SaveDir:           ResolveSaveDir(settings.BaseDownloadDir, cat),
+	}, nil
+}
+
+// ProbeVideoStream discovers stream metadata and selectable formats for YouTube, DASH, HLS, playlists, and 1,000+ sites.
 func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (*VideoProbeResult, error) {
 	rawURL := strings.TrimSpace(req.URL)
 	if rawURL == "" {
@@ -91,23 +237,68 @@ func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (
 		return nil, err
 	}
 
-	args := []string{"--dump-single-json", "--no-playlist", "--no-warnings"}
 	var cookieFile string
 	if cf, cerr := WriteNetscapeCookiesFile(m.configDir, req.CookieEntries, req.Cookies, rawURL); cerr == nil && cf != "" {
 		cookieFile = cf
 		defer os.Remove(cookieFile)
-		args = append(args, "--cookies", cookieFile)
 	}
-	if strings.TrimSpace(req.Referer) != "" {
-		args = append(args, "--referer", req.Referer)
+
+	appendCommonArgs := func(base []string) []string {
+		if cookieFile != "" {
+			base = append(base, "--cookies", cookieFile)
+		}
+		if strings.TrimSpace(req.Referer) != "" {
+			base = append(base, "--referer", req.Referer)
+		}
+		if ua := strings.TrimSpace(req.UserAgent); ua != "" && !strings.Contains(strings.ToLower(rawURL), "youtu") {
+			base = append(base, "--user-agent", ua)
+		}
+		if strings.TrimSpace(settings.ProxyURL) != "" {
+			base = append(base, "--proxy", settings.ProxyURL)
+		}
+		return append(base, rawURL)
 	}
-	if ua := strings.TrimSpace(req.UserAgent); ua != "" && !strings.Contains(strings.ToLower(rawURL), "youtu") {
-		args = append(args, "--user-agent", ua)
+
+	autoPlaylist, companionPlaylistURL := IsPlaylistOrChannelURL(rawURL)
+	if req.IncludePlaylist || autoPlaylist {
+		limit := req.PlaylistLimit
+		if limit <= 0 {
+			limit = 200
+		}
+		if limit > 500 {
+			limit = 500
+		}
+		plArgs := appendCommonArgs([]string{
+			"--dump-single-json",
+			"--flat-playlist",
+			"--no-warnings",
+			"--playlist-end", strconv.Itoa(limit),
+		})
+		plCtx, plCancel := context.WithTimeout(ctx, 60*time.Second)
+		cmd := exec.CommandContext(plCtx, ytPath, plArgs...)
+		configureSubprocess(cmd)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
+		plCancel()
+		if runErr != nil {
+			errMsg := strings.TrimSpace(stderr.String())
+			if errMsg == "" {
+				errMsg = runErr.Error()
+			}
+			return nil, fmt.Errorf("playlist probe failed: %s", errMsg)
+		}
+		plRes, parseErr := parseYtDlpPlaylistJSON(stdout.Bytes(), rawURL, req.Title, settings)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if len(plRes.Entries) > 0 {
+			return plRes, nil
+		}
 	}
-	if strings.TrimSpace(settings.ProxyURL) != "" {
-		args = append(args, "--proxy", settings.ProxyURL)
-	}
-	args = append(args, rawURL)
+
+	args := appendCommonArgs([]string{"--dump-single-json", "--no-playlist", "--no-warnings"})
 
 	probeCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -150,7 +341,7 @@ func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (
 	suggested := SanitizeWindowsFilename(title + ".mp4")
 	cat := DetectCategory(suggested, settings.Categories)
 
-	return &VideoProbeResult{
+	res := &VideoProbeResult{
 		IsStream:          true,
 		Protocol:          "ytdlp",
 		URL:               rawURL,
@@ -163,7 +354,12 @@ func (m *Manager) ProbeVideoStream(ctx context.Context, req VideoProbeRequest) (
 		SuggestedFileName: suggested,
 		Category:          cat.Name,
 		SaveDir:           ResolveSaveDir(settings.BaseDownloadDir, cat),
-	}, nil
+	}
+	if companionPlaylistURL != "" {
+		res.HasPlaylist = true
+		res.PlaylistURL = companionPlaylistURL
+	}
+	return res, nil
 }
 
 func estimateFormatSize(f ytDlpFormat, duration float64) int64 {

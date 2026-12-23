@@ -104,6 +104,59 @@ func IsStreamingHost(rawURL string) bool {
 	return false
 }
 
+// IsPlaylistOrChannelURL reports whether rawURL points directly to a playlist or channel,
+// and optionally returns a companion playlist URL when a single watch link carries a list query parameter.
+func IsPlaylistOrChannelURL(rawURL string) (isPlaylist bool, companionPlaylistURL string) {
+	trimmed := strings.TrimSpace(rawURL)
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return false, ""
+	}
+	host := strings.ToLower(u.Hostname())
+	host = strings.TrimPrefix(host, "www.")
+	host = strings.TrimPrefix(host, "m.")
+	p := strings.ToLower(u.Path)
+
+	isYouTube := host == "youtube.com" || host == "youtu.be" ||
+		host == "music.youtube.com" || host == "youtube-nocookie.com" ||
+		strings.HasSuffix(host, ".youtube.com")
+	if isYouTube {
+		if p == "/playlist" || strings.HasPrefix(p, "/playlist/") {
+			return true, trimmed
+		}
+		if strings.HasPrefix(p, "/@") || strings.HasPrefix(p, "/channel/") ||
+			strings.HasPrefix(p, "/c/") || strings.HasPrefix(p, "/user/") {
+			return true, trimmed
+		}
+		if listID := strings.TrimSpace(u.Query().Get("list")); listID != "" {
+			return false, "https://www.youtube.com/playlist?list=" + url.QueryEscape(listID)
+		}
+		return false, ""
+	}
+
+	if host == "vimeo.com" || strings.HasSuffix(host, ".vimeo.com") {
+		if strings.Contains(p, "/showcase/") || strings.Contains(p, "/album/") || strings.Contains(p, "/channels/") {
+			return true, trimmed
+		}
+	}
+	if host == "soundcloud.com" || strings.HasSuffix(host, ".soundcloud.com") {
+		if strings.Contains(p, "/sets/") {
+			return true, trimmed
+		}
+	}
+	if host == "dailymotion.com" || strings.HasSuffix(host, ".dailymotion.com") {
+		if strings.HasPrefix(p, "/playlist/") {
+			return true, trimmed
+		}
+	}
+	if host == "twitch.tv" || strings.HasSuffix(host, ".twitch.tv") {
+		if strings.HasSuffix(strings.TrimSuffix(p, "/"), "/videos") || strings.Contains(p, "/collections/") {
+			return true, trimmed
+		}
+	}
+	return false, ""
+}
+
 // WriteNetscapeCookiesFile writes browser cookies to a temporary 0600 Netscape cookies.txt file.
 // The caller is responsible for removing the returned file path when finished.
 func WriteNetscapeCookiesFile(dir string, entries []BrowserCookie, rawCookieHeader string, targetURL string) (string, error) {

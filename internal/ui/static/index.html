@@ -251,6 +251,7 @@
                 <span id="add-video-proto-badge" class="proto-badge">STREAM</span>
                 <span id="add-video-duration" class="mono"></span>
                 <span id="add-video-uploader"></span>
+                <button id="btn-load-companion-playlist" class="btn btn-subtle btn-mini hidden" type="button">Load Full Playlist</button>
               </div>
             </div>
           </div>
@@ -260,8 +261,45 @@
           </div>
         </div>
 
+        <div id="add-playlist-panel" class="video-probe-card playlist-panel hidden">
+          <div class="video-probe-header">
+            <div class="video-meta">
+              <div id="add-playlist-title" class="video-title">-</div>
+              <div class="video-sub-row">
+                <span class="proto-badge">PLAYLIST</span>
+                <span id="add-playlist-count" class="mono">0 videos</span>
+                <span id="add-playlist-uploader"></span>
+              </div>
+            </div>
+          </div>
+          <div class="playlist-controls">
+            <select id="add-playlist-format-select" aria-label="Shared quality preset"></select>
+            <input type="search" id="add-playlist-filter" placeholder="Filter episodes..." aria-label="Filter playlist episodes" />
+          </div>
+          <div class="playlist-toolbar">
+            <div class="playlist-toolbar-left">
+              <button id="btn-playlist-sel-all" class="btn btn-mini" type="button">Select All</button>
+              <button id="btn-playlist-sel-none" class="btn btn-mini" type="button">Select None</button>
+              <span id="add-playlist-selected-label" class="mono">0 selected</span>
+            </div>
+            <div class="playlist-toolbar-right">
+              <label class="checkbox-inline" for="add-playlist-subdir">
+                <input type="checkbox" id="add-playlist-subdir" checked />
+                <span>Create playlist subfolder</span>
+              </label>
+              <label class="checkbox-inline" for="add-playlist-prefix">
+                <input type="checkbox" id="add-playlist-prefix" checked />
+                <span>Number files (01 - Title)</span>
+              </label>
+            </div>
+          </div>
+          <div class="playlist-entries-wrap">
+            <div id="add-playlist-entries" class="playlist-entries-list"></div>
+          </div>
+        </div>
+
         <div class="form-grid-2">
-          <div class="form-row">
+          <div class="form-row" id="add-filename-row">
             <label for="add-filename-input">Save As</label>
             <input type="text" id="add-filename-input" placeholder="Auto-detected filename" />
           </div>
